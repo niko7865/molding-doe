@@ -110,6 +110,13 @@ describe('new region', () => {
     const grown = fill(g.study, truth, (r) => r.status === 'pending')
     expect(() => analyzeSeries(grown, seriesList(grown)[0])).not.toThrow()
   })
+
+  it('keeps the choice to include custom runs in the fit', () => {
+    const opts = { kind: 'region', draft: { ...defaultDraft(2), type: 'full-factorial', centerPoints: 2 }, shrink: 0.5, centerPoints: 2, randomize: false, seed: 1 } as const
+    const on = { ...s, analysis: { ...s.analysis!, includeCustomRuns: true } }
+    expect(previewGrowth(on, opts).study.analysis?.includeCustomRuns).toBe(true)
+    expect(previewGrowth(s, opts).study.analysis).not.toHaveProperty('includeCustomRuns')
+  })
 })
 
 it('needs finished runs and unchanged factors', () => {

@@ -101,6 +101,12 @@ export interface PressSizingResult {
 /** Nominal 5,000 psi (~345 bar) cavity pressure used when no hold pressure has been set yet. */
 const DEFAULT_CAVITY_PRESSURE_BAR = 345
 
+/** Intensification ratio entered on the viscosity or pressure drop study, if any. */
+function intensificationRatio(study: Study): number | undefined {
+  const r = study.guide?.viscosity?.ratio ?? study.guide?.pressureDrop?.ratio
+  return r !== undefined && Number.isFinite(r) && r > 0 ? r : undefined
+}
+
 function peakHoldPressure(study: Study): { pressure: number; source: NonNullable<PressSizingResult['clamp']>['pressureSource'] } {
   if (doeEnabled(study)) {
     const holdFactors = study.factors.filter((f) => f.preset === 'hold_pressure')
@@ -120,11 +126,17 @@ function peakHoldPressure(study: Study): { pressure: number; source: NonNullable
     if (holds.length) return { pressure: Math.max(...holds), source: 'max process window hold pressure' }
   }
 
-  const recorded = Object.values(study.guide ?? {})
-    .filter((g) => g && !g.skipped)
-    .map((g) => g?.settings?.hold)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
-  if (recorded.length) return { pressure: Math.max(...recorded), source: 'recorded hold pressure' }
+  // Recorded settings are stored as the press shows them, with no intensification ratio. Only use
+  // them when a ratio is known from the viscosity or pressure drop study; otherwise a hydraulic
+  // reading would understate the clamp force by the ratio (often about 10×).
+  const ratio = intensificationRatio(study)
+  if (ratio !== undefined) {
+    const recorded = Object.values(study.guide ?? {})
+      .filter((g) => g && !g.skipped)
+      .map((g) => g?.settings?.hold)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    if (recorded.length) return { pressure: Math.max(...recorded) * ratio, source: 'recorded hold pressure' }
+  }
 
   return { pressure: DEFAULT_CAVITY_PRESSURE_BAR, source: 'typical 5,000 psi cavity pressure' }
 }

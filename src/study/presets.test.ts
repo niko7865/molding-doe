@@ -68,4 +68,21 @@ describe('checkPressSizing', () => {
     expect(checkPressSizing({ ...s, machine: { name: 'P1', clampForce: fromDisplay(25, 'force', 'imperial') } }).clamp?.verdict).toBe('over')
     expect(checkPressSizing({ ...s, machine: { name: 'P1', clampForce: fromDisplay(50, 'force', 'imperial') } }).clamp?.verdict).toBe('ok')
   })
+
+  it('applies the intensification ratio to hold pressure recorded on the molding studies', () => {
+    const base = {
+      ...createStudy('recorded'),
+      projectedArea: fromDisplay(10, 'area', 'imperial'),
+      machine: { name: 'P1', clampForce: fromDisplay(100, 'force', 'imperial') },
+    }
+    const hydraulic = fromDisplay(1000, 'pressure', 'imperial')
+    // A 10:1 press showing 1,000 psi hydraulic is 10,000 psi plastic: 10 in² × 10,000 psi = 50 US tons.
+    const withRatio = { ...base, guide: { viscosity: { ratio: 10, rows: [] }, gateSeal: { settings: { hold: hydraulic }, rows: [] } } }
+    const res = checkPressSizing(withRatio)
+    expect(res.clamp?.pressureSource).toBe('recorded hold pressure')
+    expect(res.clamp?.requiredForce).toBeCloseTo(fromDisplay(50, 'force', 'imperial'), 4)
+    // Without a known ratio the press reading is not trusted; the typical cavity pressure is used.
+    const noRatio = { ...base, guide: { gateSeal: { settings: { hold: hydraulic }, rows: [] } } }
+    expect(checkPressSizing(noRatio).clamp?.pressureSource).toBe('typical 5,000 psi cavity pressure')
+  })
 })

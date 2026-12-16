@@ -258,7 +258,9 @@ export function previewGrowth(study: Study, opts: GrowthOptions, now = new Date(
   const added = stageRuns(base, regionBase, opts, now)
   const next = withStage(base, 'region', added, { ...opts.draft, factorIds: d.factorIds }, now, `${Math.round(shrink * 100)}% of the previous ranges`)
   // The optimum and confirmation belong to the old coding; goals and model choices carry over.
-  next.analysis = study.analysis ? { series: study.analysis.series } : undefined
+  next.analysis = study.analysis
+    ? { series: study.analysis.series, ...(study.analysis.includeCustomRuns !== undefined && { includeCustomRuns: study.analysis.includeCustomRuns }) }
+    : undefined
   if (archived) warnings.push(`${archived} earlier run${archived === 1 ? ' falls' : 's fall'} outside the new ranges. ${archived === 1 ? 'It stays' : 'They stay'} in the study and the report but ${archived === 1 ? 'is' : 'are'} left out of the analysis.`)
   return { study: next, added, reused, archived, violations: violationsOf(next, added), warnings }
 }

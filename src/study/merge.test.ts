@@ -146,6 +146,21 @@ describe('mergeStudies', () => {
     expect(merged.guide?.viscosity?.rows).toHaveLength(3)
   })
 
+  it('treats an unset option as its default, so turning curve fitting off on one side is a conflict', () => {
+    const base = makeTestStudy()
+    const rows = [{ time: 1, weight: 30 }]
+    const mine: Study = { ...base, guide: { gateSeal: { rows } } }
+    const off: Study = { ...base, guide: { gateSeal: { fit: false, rows } } }
+    const r = mergeStudies(mine, off)
+    expect(r.conflicts).toHaveLength(1)
+    expect(r.conflicts[0]).toMatchObject({ field: 'guide', studyKey: 'gateSeal', part: 'options' })
+    expect(r.merged.guide?.gateSeal?.fit).toBeUndefined()
+    expect(resolveConflict(r.merged, r.conflicts[0], 'theirs').guide?.gateSeal?.fit).toBe(false)
+    // Theirs explicitly at the default: no conflict.
+    const on: Study = { ...base, guide: { gateSeal: { fit: true, rows } } }
+    expect(mergeStudies(mine, on).conflicts).toEqual([])
+  })
+
   it('reports targeted setting and notes conflicts and preserves non-conflicting parts on resolve', () => {
     const base = makeTestStudy()
     const mine: Study = {

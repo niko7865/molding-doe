@@ -27,6 +27,9 @@ export class MergeError extends Error {}
 
 const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'fit', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
 
+/** What an unset option means (see guideSchema): curve fits on, 10% viscosity threshold, speed on the X axis. */
+const OPTION_DEFAULTS: Partial<Record<(typeof GUIDE_OPTION_KEYS)[number], unknown>> = { fit: true, threshold: 10, xAxis: 'speed' }
+
 function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
   if (a == null && b == null) return true
   if (a == null || b == null) return false
@@ -165,8 +168,15 @@ function mergeGuideEntry(
     const tv = theirs[opt]
     if (tv === undefined) continue
     if (mv === undefined) {
-      next[opt] = tv
-      filled++
+      // An unset option with a default means the default, so only fill it when theirs matches;
+      // a different value is a real disagreement (e.g. theirs turned curve fitting off).
+      const def = OPTION_DEFAULTS[opt]
+      if (def !== undefined && tv !== def) {
+        optionConflict = true
+      } else if (def === undefined) {
+        next[opt] = tv
+        filled++
+      }
     } else if (typeof mv === 'number' && typeof tv === 'number') {
       if (!sameNum(mv, tv)) optionConflict = true
     } else if (mv !== tv) {
