@@ -26,5 +26,7 @@ describe('responses', () => {
     expect(toCoded(250, 220, 250)).toBe(1)
     expect(toCoded(235, 220, 250)).toBe(0)
     expect(fromCoded(1.414, 220, 250)).toBeCloseTo(256.21, 2)
+    expect(() => toCoded(10, 10, 10)).toThrow()
+    expect(() => toCoded(10, 20, 10)).toThrow()
   })
 })

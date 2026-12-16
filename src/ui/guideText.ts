@@ -53,7 +53,11 @@ export function guideSummary(study: Study, key: GuideKey): string {
       return r.predicted !== null ? `Gate had not sealed at the hold times tested; the fitted curve predicts about ${fmt(r.predicted)} s.` : 'Gate had not sealed at the hold times tested.'
     }
     case 'cooling': {
-      const r = coolingTime(g!.cooling!)
+      const c = g!.cooling!
+      if (c.specLow !== undefined && c.specHigh !== undefined && c.specLow > c.specHigh) {
+        return 'Spec limits are inverted (spec low is above spec high).'
+      }
+      const r = coolingTime(c)
       const how = r.source === 'fit' ? ` (fitted curve, R² ${r.fit!.r2.toFixed(3)})` : ''
       if (r.shortest !== null) {
         return r.unbracketed

@@ -24,6 +24,7 @@ import { toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
 import { ParetoChart, ScatterChart } from './charts'
+import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { MaterialChecks } from './MaterialCard'
 import { rangeText } from './materialText'
@@ -180,7 +181,7 @@ function ViscosityResultView({ study }: { study: Study }) {
   if (!g) return null
   const max = maxPressure(study)
   const r = viscosityCurve(g, max)
-  if (r.points.length < 2) return <p className="muted">Enter at least three speeds to draw the curve.</p>
+  if (r.points.length < 2) return <p className="muted">Enter at least two speeds to draw the curve (three to find where it levels off).</p>
   const visc = (v: number) => toDisplay(v, 'pressure', study.units)
   const byShear = r.xAxis === 'shear'
   const xVal = (p: (typeof r.points)[number]) => (byShear ? p.shearRate : toDisplay(p.speed, 'speed', study.units))
@@ -261,7 +262,7 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
   type Row = (typeof g.rows)[number]
   const set = (rows: Row[]) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, rows }))
   const setAxis = (axis: 'speed' | 'shear') => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, xAxis: axis === 'speed' ? undefined : 'shear' }))
-  const byRow = (row: Row) => r.points.find((p) => p.speed === row.speed && p.fillTime === row.fillTime)
+  const pointsByRow = new Map(r.points.map((p) => [p.rowIndex, p]))
   return (
     <>
       <RatioField study={study} ws={ws} k="viscosity" />
@@ -284,8 +285,8 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
         ]}
         extra={{
           label: `Viscosity (${viscosityUnit(study)}) · 1/t · drop`,
-          value: (row) => {
-            const p = byRow(row)
+          value: (_row, i) => {
+            const p = pointsByRow.get(i)
             if (!p) return '–'
             return `${fmt(toDisplay(p.viscosity, 'pressure', study.units))} · ${fmt(p.shearRate)} s⁻¹${p.drop !== null ? ` · ${(p.drop * 100).toFixed(0)}%` : ''}`
           },
@@ -551,6 +552,7 @@ function CoolingResultView({ study }: { study: Study }) {
   const last = r.points.at(-1)!.time
   const end = r.predicted !== null ? Math.min(r.predicted * 1.1, last * 2) : last
   const fitted = r.source === 'fit'
+  const invalidSpec = g.specLow !== undefined && g.specHigh !== undefined && g.specLow > g.specHigh
   return (
     <>
       <ScatterChart
@@ -560,7 +562,7 @@ function CoolingResultView({ study }: { study: Study }) {
         yLabel={unit ? `${g.label || 'Measurement'} (${unit})` : g.label || 'Measurement'}
         connect={!r.fit}
         curve={r.fit ? sampleCurve(r.fit.predict, first, end).map((p) => ({ x: p.x, y: d(p.y)! })) : undefined}
-        band={g.specLow !== undefined || g.specHigh !== undefined ? [d(g.specLow), d(g.specHigh)] : undefined}
+        band={!invalidSpec && (g.specLow !== undefined || g.specHigh !== undefined) ? [d(g.specLow), d(g.specHigh)] : undefined}
         vline={r.shortest !== null ? { x: r.shortest, label: 'Shortest' } : r.predicted !== null && r.predicted <= end ? { x: r.predicted, label: 'Predicted' } : undefined}
       />
       <FitNote
@@ -568,23 +570,27 @@ function CoolingResultView({ study }: { study: Study }) {
         used={fitted}
         model={r.fit ? `exponential approach to ${formatValue(r.fit.plateau, g.quantity, study)}, time constant ${fmt(r.fit.tau)} s` : ''}
       />
-      <Suggestion tone={r.shortest === null || r.unbracketed ? 'warn' : 'info'}>
-        {r.shortest === null
-          ? r.predicted !== null
-            ? `The fitted curve ${r.basis === 'spec' ? 'enters the spec' : 'settles'} at about ${fmt(r.predicted)} s, past the longest time tested. Add longer cooling times to confirm.`
+      {invalidSpec ? (
+        <Suggestion tone="warn">Spec low is above spec high. Fix the spec limits to find the shortest cooling time.</Suggestion>
+      ) : (
+        <Suggestion tone={r.shortest === null || r.unbracketed ? 'warn' : 'info'}>
+          {r.shortest === null
+            ? r.predicted !== null
+              ? `The fitted curve ${r.basis === 'spec' ? 'enters the spec' : 'settles'} at about ${fmt(r.predicted)} s, past the longest time tested. Add longer cooling times to confirm.`
+              : r.basis === 'spec'
+                ? fitted
+                  ? 'The fitted curve levels off outside the spec, so no cooling time will bring it in. Check the measurement, or the issue is not cooling.'
+                  : 'Even the longest cooling time tested is out of spec. Check the measurement, or the issue is not cooling.'
+                : 'The measurement keeps changing at the longest time tested. Add longer cooling times.'
             : r.basis === 'spec'
-              ? fitted
-                ? 'The fitted curve levels off outside the spec, so no cooling time will bring it in. Check the measurement, or the issue is not cooling.'
-                : 'Even the longest cooling time tested is out of spec. Check the measurement, or the issue is not cooling.'
-              : 'The measurement keeps changing at the longest time tested. Add longer cooling times.'
-          : r.basis === 'spec'
-            ? r.unbracketed
-              ? `Every cooling time tested from ${fmt(r.shortest)} s was already inside the spec, so the spec boundary was not crossed. Test shorter cooling times or check when the measurement settles before reducing cycle time.`
-              : `From ${fmt(r.shortest)} s ${fitted ? 'the fitted curve stays' : 'every longer cooling time is'} in spec. Use about ${fmt(r.shortest)} s or a little more for margin.`
-            : fitted
-              ? `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its change from the final value on the fitted curve). Add a spec to judge against your tolerance.`
-              : `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its range from the final value). Add a spec to judge against your tolerance.`}
-      </Suggestion>
+              ? r.unbracketed
+                ? `Every cooling time tested from ${fmt(r.shortest)} s was already inside the spec, so the spec boundary was not crossed. Test shorter cooling times or check when the measurement settles before reducing cycle time.`
+                : `From ${fmt(r.shortest)} s ${fitted ? 'the fitted curve stays' : 'every longer cooling time is'} in spec. Use about ${fmt(r.shortest)} s or a little more for margin.`
+              : fitted
+                ? `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its change from the final value on the fitted curve). Add a spec to judge against your tolerance.`
+                : `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its range from the final value). Add a spec to judge against your tolerance.`}
+        </Suggestion>
+      )}
     </>
   )
 }
@@ -619,6 +625,9 @@ function CoolingStudy({ study, ws }: { study: Study; ws: Workspace }) {
         <NumberField label="Spec low" value={g.specLow} quantity={g.quantity} units={study.units} onChange={(v) => patch({ specLow: v })} />
         <NumberField label="Spec high" value={g.specHigh} quantity={g.quantity} units={study.units} onChange={(v) => patch({ specHigh: v })} />
       </div>
+      {g.specLow !== undefined && g.specHigh !== undefined && g.specLow > g.specHigh && (
+        <p className="warn small">Spec low must be at or below spec high.</p>
+      )}
       <RowsTable<Row>
         study={study}
         rows={g.rows}
@@ -702,11 +711,20 @@ function WindowStudy({ study, ws, go }: { study: Study; ws: Workspace; go?: (id:
   const set = (rows: Row[]) => patchGuide(ws, 'window', DEFAULTS.window(study), (x) => ({ ...x, rows }))
   const r = processWindow(g)
   const [appliedKey, setAppliedKey] = useState<string | null>(null)
+  const dialog = useDialog()
   const windowKey = r.temp && r.hold ? `${g.temperature}:${r.temp.join(',')}:${r.hold.join(',')}` : null
   const applied = windowKey !== null && appliedKey === windowKey
-  const pick = (temperature: keyof typeof TEMPERATURES) => {
+  const pick = async (temperature: keyof typeof TEMPERATURES) => {
     if (temperature === g.temperature) return
-    if (g.rows.length && !confirm(`Switching to ${TEMPERATURES[temperature].label.toLowerCase()} clears the ${g.rows.length} settings entered. Continue?`)) return
+    if (g.rows.length) {
+      const ok = await dialog.confirm({
+        title: 'Switch temperature axis',
+        message: `Switching to ${TEMPERATURES[temperature].label.toLowerCase()} clears the ${g.rows.length} settings entered. Continue?`,
+        confirmLabel: 'Clear and switch',
+        danger: true,
+      })
+      if (!ok) return
+    }
     patchGuide(ws, 'window', DEFAULTS.window(study), (x) => ({ ...x, temperature, rows: [] }))
   }
   const grid = () => {

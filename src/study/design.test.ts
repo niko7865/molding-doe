@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDesign, defaultDraft, designChoices, designIsStale, hasResults, previewDesign, syncResults } from './design'
+import { applyDesign, createCustomRun, defaultCustomBlock, defaultDraft, designChoices, designIsStale, hasResults, previewDesign, syncResults } from './design'
 import { factorFromPreset } from './presets'
 import { createStudy, type Study } from './schema'
 
@@ -56,5 +56,24 @@ describe('design glue', () => {
     expect(s.runs[0].results).toEqual({ w: [12, 12.1, null], f: [null, null, null] })
     expect(designIsStale(s)).toBe(false)
     expect(designIsStale({ ...s, factors: [...s.factors, factorFromPreset('hold_time')] })).toBe(true)
+  })
+
+  it('creates custom runs with coded levels, grouped block, and new whole plot for HTC designs', () => {
+    let s = study(['melt_temp', 'hold_pressure', 'mold_temp'])
+    const draft = { ...defaultDraft(3), centerPoints: 2, seed: 1 }
+    s = applyDesign(s, draft, previewDesign(s, draft))
+
+    expect(defaultCustomBlock(s)).toBe(2)
+    const r1 = createCustomRun(s, { [s.factors[0].id]: 265, [s.factors[1].id]: 550, [s.factors[2].id]: 55 })
+    expect(r1.kind).toBe('custom')
+    expect(r1.block).toBe(2)
+    expect(r1.coded![0]).toBeCloseTo(2, 9) // 265 is 1 full range above [220, 250]
+    expect(r1.wholePlot).toBeGreaterThan(Math.max(...s.runs.map((r) => r.wholePlot ?? 0)))
+
+    const sWithCustom = { ...s, runs: [...s.runs, r1] }
+    expect(defaultCustomBlock(sWithCustom)).toBe(2)
+    const r2 = createCustomRun(sWithCustom, { [s.factors[0].id]: 235, [s.factors[1].id]: 550, [s.factors[2].id]: 55 })
+    expect(r2.block).toBe(2)
+    expect(r2.wholePlot).toBe(r1.wholePlot! + 1)
   })
 })

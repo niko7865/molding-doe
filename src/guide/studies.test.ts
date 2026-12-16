@@ -89,6 +89,24 @@ describe('viscosity curve', () => {
     expect(r.flatSpeed).toBeGreaterThan(50)
     expect(r.flatSpeed).toBeLessThan(60)
   })
+
+  it('tracks distinct rowIndex values when duplicate speed and fillTime rows are present', () => {
+    const r = viscosityCurve({
+      ratio: 1,
+      fit: false,
+      rows: [
+        { speed: 20, fillTime: 2, pressure: 500 },
+        { speed: 20, fillTime: 2, pressure: 450 },
+        { speed: 40, fillTime: 1, pressure: 600 },
+      ],
+    })
+    expect(r.points.map((p) => p.rowIndex).sort((a, b) => a - b)).toEqual([0, 1, 2])
+    const first = r.points.find((p) => p.rowIndex === 0)!
+    const second = r.points.find((p) => p.rowIndex === 1)!
+    expect(first.viscosity).toBe(1000)
+    expect(second.viscosity).toBe(900)
+    expect(first.drop).not.toBe(second.drop)
+  })
 })
 
 describe('cavity balance', () => {
@@ -207,6 +225,16 @@ describe('cooling time', () => {
     const r = coolingTime({ label: 'Boss', quantity: 'length', specHigh: 52.6, rows: exact })
     expect(r.shortest).toBe(8)
     expect(r.unbracketed).toBe(true)
+  })
+
+  it('returns null when specLow is above specHigh for both fitted and raw modes', () => {
+    const exact = [8, 10, 12, 14, 16, 18].map((t) => ({ time: t, value: 52.45 - 0.4 * Math.exp(-(t - 8) / 3) }))
+    const fitted = coolingTime({ label: 'Boss', quantity: 'length', specLow: 52.5, specHigh: 52.4, rows: exact })
+    expect(fitted.shortest).toBeNull()
+    expect(fitted.predicted).toBeNull()
+    const raw = coolingTime({ label: 'Boss', quantity: 'length', fit: false, specLow: 52.5, specHigh: 52.4, rows: exact })
+    expect(raw.shortest).toBeNull()
+    expect(raw.predicted).toBeNull()
   })
 })
 

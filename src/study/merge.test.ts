@@ -103,4 +103,78 @@ describe('mergeStudies', () => {
     expect(resolved.guide?.gateSeal?.rows[0].weight).toBe(30.2)
     expect(resolved.analysis?.confirmation?.values['weight:mean']).toEqual([12.3, 12.2])
   })
+
+  it('merges non-conflicting sub-fields within the same molding study and ignores key order', () => {
+    const base = makeTestStudy()
+    const mine: Study = {
+      ...base,
+      guide: {
+        viscosity: {
+          ratio: 1,
+          notes: 'Engineer setup',
+          settings: { melt: 235 },
+          rows: [{ speed: null, fillTime: null, pressure: null }],
+        },
+        gateSeal: {
+          notes: '',
+          rows: [{ time: 1, weight: 30 }, { time: 2, weight: 31 }],
+        },
+      },
+    }
+    const theirs: Study = {
+      ...base,
+      guide: {
+        viscosity: {
+          ratio: 1,
+          settings: { moldMoving: 60 },
+          rows: [
+            { speed: 20, fillTime: 2, pressure: 500 },
+            { speed: 50, fillTime: 0.8, pressure: 700 },
+            { speed: 80, fillTime: 0.5, pressure: 900 },
+          ],
+        },
+        gateSeal: {
+          rows: [{ weight: 30, time: 1 }, { weight: 31, time: 2 }],
+        },
+      },
+    }
+    const { merged, conflicts, filled } = mergeStudies(mine, theirs)
+    expect(conflicts).toEqual([])
+    expect(filled).toBe(2) // viscosity moldMoving setting + viscosity rows
+    expect(merged.guide?.viscosity?.notes).toBe('Engineer setup')
+    expect(merged.guide?.viscosity?.settings).toEqual({ melt: 235, moldMoving: 60 })
+    expect(merged.guide?.viscosity?.rows).toHaveLength(3)
+  })
+
+  it('reports targeted setting and notes conflicts and preserves non-conflicting parts on resolve', () => {
+    const base = makeTestStudy()
+    const mine: Study = {
+      ...base,
+      guide: {
+        viscosity: {
+          ratio: 1,
+          notes: 'Lot A',
+          settings: { melt: 235, moldMoving: 55 },
+          rows: [{ speed: 20, fillTime: 2, pressure: 500 }],
+        },
+      },
+    }
+    const theirs: Study = {
+      ...base,
+      guide: {
+        viscosity: {
+          ratio: 1,
+          notes: 'Lot B',
+          settings: { melt: 240, nozzle: 230 },
+          rows: [{ speed: 20, fillTime: 2, pressure: 500 }],
+        },
+      },
+    }
+    const { merged, conflicts, filled } = mergeStudies(mine, theirs)
+    expect(filled).toBe(1) // nozzle filled in
+    expect(conflicts.map((c) => (c.field === 'guide' ? `${c.part}:${c.settingKey ?? ''}` : c.field))).toEqual(['notes:', 'setting:melt'])
+    const resolved = resolveConflict(merged, conflicts[1], 'theirs')
+    expect(resolved.guide?.viscosity?.settings).toEqual({ melt: 240, moldMoving: 55, nozzle: 230 })
+    expect(resolved.guide?.viscosity?.notes).toBe('Lot A')
+  })
 })

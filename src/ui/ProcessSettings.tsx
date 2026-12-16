@@ -3,6 +3,7 @@ import type { GuideKey } from '../guide/studies'
 import { newId, type CustomSetting, type Study } from '../study/schema'
 import { checkSettings, copiedSettings, previousWithSettings, SETTINGS, settingsCount, settingsTable, variedSettings, type SettingKey } from '../study/settings'
 import { unitLabel } from '../study/units'
+import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
 import { SETTINGS_HINT, settingCheckText, studyTitle } from './settingsText'
@@ -37,6 +38,7 @@ export function ProcessSettings({ study, k, onChange }: { study: Study; k: Guide
   const previous = previousWithSettings(study, k)
   // Open while empty, folded to its summary line once something is recorded; the key on the caller resets it per study.
   const [open, setOpen] = useState(filled === 0)
+  const dialog = useDialog()
 
   const setValue = (key: SettingKey, v: number | undefined) => {
     const next = { ...values }
@@ -46,9 +48,16 @@ export function ProcessSettings({ study, k, onChange }: { study: Study; k: Guide
   }
   const setCustom = (list: CustomSetting[]) => onChange({ customSettings: list.length ? list : undefined })
   const patchCustom = (id: string, p: Partial<CustomSetting>) => setCustom(custom.map((c) => (c.id === id ? { ...c, ...p } : c)))
-  const copy = () => {
+  const copy = async () => {
     if (!previous) return
-    if (filled > 0 && !confirm(`Replace the settings here with those from the ${studyTitle(previous).toLowerCase()}?`)) return
+    if (filled > 0) {
+      const ok = await dialog.confirm({
+        title: 'Replace process settings',
+        message: `Replace the settings here with those from the ${studyTitle(previous).toLowerCase()}?`,
+        confirmLabel: 'Replace',
+      })
+      if (!ok) return
+    }
     onChange(copiedSettings(study, previous, k))
   }
 

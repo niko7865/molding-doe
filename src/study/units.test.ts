@@ -11,14 +11,17 @@ describe('units', () => {
     expect(deltaToDisplay(30, 'temperature', 'imperial')).toBeCloseTo(54)
   })
 
-  it('converts pressure, speed and force', () => {
+  it('converts pressure, speed, force and area', () => {
     expect(toDisplay(1000, 'pressure', 'imperial')).toBeCloseTo(14503.77, 1)
     expect(toDisplay(25.4, 'speed', 'imperial')).toBeCloseTo(1)
     expect(toDisplay(889.6443, 'force', 'imperial')).toBeCloseTo(100, 3)
+    expect(toDisplay(6.4516, 'area', 'imperial')).toBeCloseTo(1, 9)
+    expect(unitLabel('area', 'metric')).toBe('cm²')
+    expect(unitLabel('area', 'imperial')).toBe('in²')
   })
 
   it('round-trips every quantity', () => {
-    for (const q of ['temperature', 'pressure', 'speed', 'time', 'volume', 'force', 'rotation', 'mass', 'length'] as const) {
+    for (const q of ['temperature', 'pressure', 'speed', 'time', 'volume', 'force', 'rotation', 'mass', 'length', 'area'] as const) {
       expect(fromDisplay(toDisplay(123.4, q, 'imperial'), q, 'imperial')).toBeCloseTo(123.4, 9)
     }
   })

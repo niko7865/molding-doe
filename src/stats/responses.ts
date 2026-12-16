@@ -33,6 +33,7 @@ export function isAllOrNothing(values: number[]): boolean {
 
 /** Actual value ↔ coded value, where low → −1 and high → +1. */
 export function toCoded(value: number, low: number, high: number): number {
+  if (!(high > low)) throw new Error('High level must be greater than low level')
   return (2 * value - (low + high)) / (high - low)
 }
 

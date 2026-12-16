@@ -24,6 +24,7 @@ import {
   factorNames,
   goalsInUse,
   optimizeStudy,
+  predictSeries,
   seriesData,
   seriesList,
   settingsFor,
@@ -164,7 +165,7 @@ export function CoefficientTable({ fit, twoLevel, splitPlot }: { fit: Fit; twoLe
   return (
     <div className="table-wrap">
       <table>
-        <caption>{sp ? 'Coefficients (coded units, split-plot tests)' : 'Coefficients (coded units)'}</caption>
+        <caption>{sp ? 'Coefficients (coded units, REML split-plot tests)' : 'Coefficients (coded units)'}</caption>
         <thead>
           <tr>
             <th>Term</th>
@@ -201,10 +202,10 @@ export function EffectCharts({ a, study, names }: { a: SeriesAnalysis; study: St
     [a, names],
   )
   const fullSp = useMemo(() => {
-    if (!a.splitPlot?.ok || !a.data.wholePlots || a.data.blocks) return null
+    if (!a.splitPlot?.ok || !a.data.wholePlots) return null
     const htc = (study.design?.factorIds ?? []).flatMap((id, j) => (study.factors.find((f) => f.id === id)?.hardToChange ? [j] : []))
     if (!htc.length) return null
-    const res = splitPlotAnalysis({ x: a.data.x, y: a.data.y, terms: a.candidates, wholePlots: a.data.wholePlots, hardToChange: htc, factorNames: names })
+    const res = splitPlotAnalysis({ x: a.data.x, y: a.data.y, terms: a.candidates, blocks: a.data.blocks, wholePlots: a.data.wholePlots, hardToChange: htc, factorNames: names })
     return res.ok ? res : null
   }, [a, study, names])
 
@@ -217,12 +218,11 @@ export function EffectCharts({ a, study, names }: { a: SeriesAnalysis; study: St
   if (fullSp) {
     const spCoefs = fullSp.coefficients.filter((c) => c.term)
     const subCrit = fullSp.subplotError.df > 0 ? tQuantile(0.975, fullSp.subplotError.df) : undefined
-    const wpCrit = fullSp.wholePlotError.df > 0 ? tQuantile(0.975, fullSp.wholePlotError.df) : undefined
     return (
       <>
         <div className="charts">
           <ParetoChart
-            title="Pareto of standardized effects (split-plot)"
+            title="Pareto of standardized effects (REML split-plot)"
             items={spCoefs.map((c) => ({
               label: `${c.name} (${c.stratum === 'whole' ? 'WP' : 'SP'})`,
               value: Math.abs(c.t ?? 0),
@@ -234,11 +234,9 @@ export function EffectCharts({ a, study, names }: { a: SeriesAnalysis; study: St
             valueLabel="|t|"
           />
         </div>
-        {wpCrit !== undefined && (
-          <p className="muted small">
-            Whole-plot (WP) terms need |t| &gt; {fmt(wpCrit)} (DF {fullSp.wholePlotError.df}) for p &lt; 0.05; subplot (SP) terms use the dashed line (DF {fullSp.subplotError.df}).
-          </p>
-        )}
+        <p className="muted small">
+          REML mixed-model |t| values use Satterthwaite degrees of freedom per term; dashed line shows subplot p = 0.05 (DF {fullSp.subplotError.df}).
+        </p>
       </>
     )
   }
@@ -297,7 +295,7 @@ export function FactorPlots({ a, study, forReport }: { a: SeriesAnalysis; study:
   const lowHigh = (f: Factor): [string, string] => [formatValue(f.low, f.quantity, study, false), formatValue(f.high, f.quantity, study, false)]
 
   const xs = quadratic ? [-1, -0.5, 0, 0.5, 1] : [-1, 1]
-  const main: LinePanel[] = factors.map((f, j) => ({ title: f.name, xs, series: [{ name: f.name, ys: xs.map((v) => a.fit.predict(at(j, v)).fit) }], xLabels: lowHigh(f) }))
+  const main: LinePanel[] = factors.map((f, j) => ({ title: f.name, xs, series: [{ name: f.name, ys: xs.map((v) => predictSeries(a, at(j, v)).fit) }], xLabels: lowHigh(f) }))
 
   const interactions = a.fit.terms.filter((t) => t.filter((v) => v > 0).length === 2 && t.every((v) => v <= 1))
   const firstPair = interactions.length ? (interactions[0].flatMap((v, j) => (v ? [j] : [])) as [number, number]) : ([0, 1] as [number, number])
@@ -308,7 +306,7 @@ export function FactorPlots({ a, study, forReport }: { a: SeriesAnalysis; study:
     xs,
     series: [-1, 1].map((b) => ({
       name: `${factors[ib].name} ${formatValue(b < 0 ? factors[ib].low : factors[ib].high, factors[ib].quantity, study)}`,
-      ys: xs.map((v) => a.fit.predict(at(ia, v, at(ib, b))).fit),
+      ys: xs.map((v) => predictSeries(a, at(ia, v, at(ib, b))).fit),
     })),
     xLabels: lowHigh(factors[ia]),
   }
@@ -328,7 +326,7 @@ export function FactorPlots({ a, study, forReport }: { a: SeriesAnalysis; study:
   }, [a.fit, k])
   const [axes, setAxes] = useState<[number, number]>(topAxes)
   const [ax, ay] = axes[0] < k && axes[1] < k && axes[0] !== axes[1] ? axes : topAxes
-  const surfacePredict = (u: number, v: number) => a.fit.predict(at(ay, v, at(ax, u))).fit
+  const surfacePredict = (u: number, v: number) => predictSeries(a, at(ay, v, at(ax, u))).fit
   const optimum = study.analysis?.optimum
   const fmtAxis = (j: number) => (coded: number) => {
     const f = factors[j]
@@ -388,7 +386,7 @@ export function ResidualPlots({ a, forReport }: { a: SeriesAnalysis; forReport?:
   if (fit.dfError < 1) return <p className="muted">The model uses every degree of freedom, so there are no residuals to check.</p>
   const order = a.data.runs.map((r) => r.order)
   const big = fit.standardized.flatMap((s, i) => (s !== null && Math.abs(s) > 3 ? [order[i]] : []))
-  const label = (i: number) => `Run ${order[i]}`
+  const label = (i: number) => (a.data.runs[i]?.kind === 'custom' ? `Run ${order[i]} (custom)` : `Run ${order[i]}`)
   return (
     <>
       {big.length > 0 && (
@@ -421,6 +419,7 @@ function ModelView({ study, ws, seriesKey, setSeriesKey }: { study: Study; ws: W
     }
   }, [study, series])
   const settings = settingsFor(study, series.key)
+  const hasCustom = study.runs.some((r) => !r.archived && r.kind === 'custom' && r.status === 'done')
 
   return (
     <>
@@ -431,6 +430,21 @@ function ModelView({ study, ws, seriesKey, setSeriesKey }: { study: Study; ws: W
             <input type="checkbox" checked={settings.auto} onChange={(e) => patchSeries(ws, series.key, e.target.checked ? { auto: true, terms: undefined } : { auto: false, terms: result.a?.fit.terms.map(termKey) })} />
             Pick terms automatically
           </label>
+          {hasCustom && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={Boolean(study.analysis?.includeCustomRuns)}
+                onChange={(e) =>
+                  ws.update((s) => ({
+                    ...s,
+                    analysis: { ...(s.analysis ?? { series: {} }), includeCustomRuns: e.target.checked || undefined },
+                  }))
+                }
+              />
+              Include custom runs in fit
+            </label>
+          )}
         </div>
         {'error' in result ? (
           <p className="muted">{result.error}</p>
@@ -531,12 +545,13 @@ export function ModelSummary({ a, names, ws, study }: { a: SeriesAnalysis; names
         <div className="table-wrap">
           <table>
             <caption>
-              Split-plot tests: hard-to-change terms against whole-plot error (DF {sp.wholePlotError.df}), the rest against subplot error (DF {sp.subplotError.df})
+              Split-plot tests (REML mixed model): whole-plot SD {fmt(Math.sqrt(sp.sigma2Whole))}, subplot SD {fmt(Math.sqrt(sp.sigma2Sub))}
             </caption>
             <thead>
               <tr>
                 <th>Term</th>
                 <th>Tested against</th>
+                <th className="num">DF</th>
                 <th className="num">F</th>
                 <th className="num">p</th>
               </tr>
@@ -546,8 +561,41 @@ export function ModelSummary({ a, names, ws, study }: { a: SeriesAnalysis; names
                 <tr key={r.source} className={r.p !== null && r.p < 0.05 ? 'signif' : undefined}>
                   <td>{r.source}</td>
                   <td>{r.stratum === 'whole' ? 'Whole plot' : 'Subplot'}</td>
+                  <td className="num">{r.dfDenom !== undefined ? r.dfDenom.toFixed(1) : '–'}</td>
                   <td className="num">{num(r.f)}</td>
                   <td className="num">{p(r.p)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!a.includeCustomRuns && a.customChecks.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <caption>Custom runs check (excluded from model fit)</caption>
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th className="num">Observed</th>
+                <th className="num">Predicted</th>
+                <th className="num">95% range</th>
+                <th className="num">Residual</th>
+                <th>Verdict</th>
+              </tr>
+            </thead>
+            <tbody>
+              {a.customChecks.map((c) => (
+                <tr key={c.run.id}>
+                  <td>
+                    Run {c.run.order}
+                    {c.outsideRange && <span className="tag">Outside DOE range</span>}
+                  </td>
+                  <td className="num">{fmt(c.observed)}</td>
+                  <td className="num">{fmt(c.prediction.fit)}</td>
+                  <td className="num">{c.prediction.pi ? `${fmt(c.prediction.pi[0])} to ${fmt(c.prediction.pi[1])}` : '–'}</td>
+                  <td className="num">{fmt(c.residual)}</td>
+                  <td>{c.insidePi === null ? '–' : c.insidePi ? '✓ Inside' : '✗ Outside'}</td>
                 </tr>
               ))}
             </tbody>
@@ -661,7 +709,7 @@ function OptimizeView({ study, ws }: { study: Study; ws: Workspace }) {
   const [showAll, setShowAll] = useState(false)
   const shown = showAll ? all : all.filter((s) => s.stat !== 'cavity')
 
-  const fixedCoded = factors.map((f) => (hold[f.id] === undefined ? null : toCoded(hold[f.id]!, f.low, f.high)))
+  const fixedCoded = factors.map((f) => (hold[f.id] === undefined || !(f.high > f.low) ? null : toCoded(hold[f.id]!, f.low, f.high)))
   const outsideSphere =
     region.radius !== undefined && fixedCoded.reduce<number>((a, v) => a + (v === null ? 0 : v * v), 0) >= region.radius ** 2 - 1e-9
 
@@ -674,7 +722,7 @@ function OptimizeView({ study, ws }: { study: Study; ws: Workspace }) {
       setError(e instanceof Error ? e.message : String(e))
     }
   }
-  const limits = outcome ? checkMachineLimits(study.factors, outcome.settings, study.machine) : []
+  const limits = outcome ? checkMachineLimits(study.factors, outcome.settings, study.machine, study.projectedArea) : []
 
   return (
     <>
@@ -744,12 +792,16 @@ function OptimizeView({ study, ws }: { study: Study; ws: Workspace }) {
           </div>
           {limits.length > 0 && (
             <ul className="notes warn">
-              {limits.map((l, i) => (
-                <li key={i}>
-                  {l.factorName} {formatValue(l.value, study.factors.find((f) => f.id === l.factorId)!.quantity, study)} is above the press limit of{' '}
-                  {formatValue(l.limit, study.factors.find((f) => f.id === l.factorId)!.quantity, study)}.
-                </li>
-              ))}
+              {limits.map((l, i) => {
+                const q = l.limitName === 'clampForce' ? 'force' : study.factors.find((f) => f.id === l.factorId)!.quantity
+                return (
+                  <li key={i}>
+                    {l.limitName === 'clampForce'
+                      ? `${l.factorName} needs clamp force ${formatValue(l.value, q, study)}, above the press limit of ${formatValue(l.limit, q, study)}.`
+                      : `${l.factorName} ${formatValue(l.value, q, study)} is above the press limit of ${formatValue(l.limit, q, study)}.`}
+                  </li>
+                )
+              })}
             </ul>
           )}
           <div className="table-wrap">

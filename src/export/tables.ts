@@ -5,7 +5,7 @@ import { settingsTable } from '../study/settings'
 import { toDisplay, unitLabel } from '../study/units'
 import type { Cell, Sheet } from './xlsx'
 
-const KIND_LABEL: Record<string, string> = { factorial: 'Factorial', center: 'Center', axial: 'Axial', edge: 'Edge' }
+const KIND_LABEL: Record<string, string> = { factorial: 'Factorial', center: 'Center', axial: 'Axial', edge: 'Edge', custom: 'Custom' }
 const STATUS_LABEL: Record<Run['status'], string> = { pending: 'To do', done: 'Done', aborted: 'Aborted' }
 
 /** Trims float noise from unit conversion (482.00000000001 → 482). */

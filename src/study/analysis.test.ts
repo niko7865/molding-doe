@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeSeries, confirmStudy, decode, designRegion, optimizeStudy, seriesData, seriesList } from './analysis'
-import { applyDesign, defaultDraft, previewDesign } from './design'
+import { applyDesign, createCustomRun, defaultDraft, previewDesign } from './design'
 import { factorFromPreset } from './presets'
 import { createStudy, type Study } from './schema'
 
@@ -123,5 +123,147 @@ describe('analysis glue', () => {
     expect(a.splitPlot?.ok).toBe(true)
     // Mold temperature is swamped by whole-plot variation and removed by split-plot backward elimination.
     expect(a.fit.coefficients.map((c) => c.name)).toEqual(['Intercept', 'Melt temperature', 'Hold pressure'])
+  })
+
+  it('excludes reused edge points from curvature factorial corners', () => {
+    let s = runStudy('full-factorial', (x) => 10 + x[0] + x[1])
+    const baseRun = s.runs[0]
+    s = {
+      ...s,
+      runs: [
+        ...s.runs,
+        {
+          ...baseRun,
+          id: 'edge-1',
+          order: s.runs.length + 1,
+          coded: [0.5, 0.5],
+          kind: 'edge',
+          results: { w: [999, 999], f: [0] },
+        },
+      ],
+    }
+    const a = analyzeSeries(s, seriesList(s)[0])
+    expect(a.curvature).not.toBeNull()
+    expect(a.curvature!.factorialMean).toBeCloseTo(10, 6)
+  })
+
+  it('uses split-plot variance for optimization prediction and confirmation intervals', () => {
+    let s: Study = {
+      ...createStudy('sp-confirm'),
+      cavities: 1,
+      factors: [
+        factorFromPreset('melt_temp'),
+        factorFromPreset('hold_pressure'),
+        factorFromPreset('hold_time'),
+        factorFromPreset('mold_temp'),
+      ],
+      responses: [{ id: 'y', name: 'Y', kind: 'continuous', quantity: 'none', perCavity: false }],
+    }
+    const draft = { ...defaultDraft(4), type: 'full-factorial' as const, centerPoints: 0, replicates: 1, seed: 3 }
+    s = applyDesign(s, draft, previewDesign(s, draft))
+    // Assign orthogonal whole-plot shifts across the 2 whole plots at each mold-temp level.
+    const seenByLevel = new Map<number, number[]>()
+    for (const r of s.runs) {
+      const lv = r.coded![3]
+      const list = seenByLevel.get(lv) ?? []
+      if (!list.includes(r.wholePlot!)) list.push(r.wholePlot!)
+      seenByLevel.set(lv, list)
+    }
+    const wpShift = (r: (typeof s.runs)[number]) => {
+      const list = seenByLevel.get(r.coded![3]) ?? []
+      return list.indexOf(r.wholePlot!) === 0 ? 2.5 : -2.5
+    }
+    s.runs = s.runs.map((r, i) => ({
+      ...r,
+      status: 'done',
+      results: { y: [50 + 3 * r.coded![0] - 2 * r.coded![1] + wpShift(r) + ((i % 3) - 1) * 0.08] },
+    }))
+    s = {
+      ...s,
+      analysis: {
+        series: { 'y:value': { auto: true, goal: { kind: 'maximize', low: 45, high: 58 } } },
+      },
+    }
+    const opt = optimizeStudy(s)
+    const a = analyzeSeries(s, seriesList(s)[0])
+    expect(a.splitPlot?.ok).toBe(true)
+    const olsPi = a.fit.predict(opt.result.x).pi!
+    const spPi = opt.items[0].prediction.pi!
+    expect(spPi[1] - spPi[0]).toBeGreaterThan(olsPi[1] - olsPi[0])
+
+    s = {
+      ...s,
+      analysis: {
+        ...s.analysis!,
+        optimum: opt.result.x,
+        confirmation: { runs: 3, values: { 'y:value': [opt.items[0].prediction.fit + 1.8, opt.items[0].prediction.fit + 1.9, opt.items[0].prediction.fit + 1.7] } },
+      },
+    }
+    const [conf] = confirmStudy(s)
+    expect(conf.check?.inside).toBe(true)
+  })
+
+  it('analyzes a blocked split-plot study with REML', () => {
+    let s: Study = {
+      ...createStudy('sp-blocked'),
+      cavities: 1,
+      factors: [factorFromPreset('melt_temp'), factorFromPreset('hold_pressure'), factorFromPreset('mold_temp')],
+      responses: [{ id: 'y', name: 'Y', kind: 'continuous', quantity: 'none', perCavity: false }],
+    }
+    const draft = { ...defaultDraft(3), type: 'full-factorial' as const, centerPoints: 0, replicates: 2, blocking: { kind: 'replicates' as const }, seed: 7 }
+    s = applyDesign(s, draft, previewDesign(s, draft))
+    s.runs = s.runs.map((r, i) => ({
+      ...r,
+      status: 'done',
+      results: { y: [30 + 2 * r.coded![0] - r.coded![1] + ((r.block ?? 1) === 2 ? 3 : 0) + ((r.wholePlot ?? 1) % 2 === 0 ? 1.2 : -1.2) + ((i % 2) - 0.5) * 0.05] },
+    }))
+    const a = analyzeSeries(s, seriesList(s)[0])
+    expect(a.splitPlot?.ok).toBe(true)
+    if (a.splitPlot?.ok) expect(a.splitPlot.method).toBe('reml')
+  })
+
+  it('checks custom runs against the DOE model by default and augments with safeguards when enabled', () => {
+    let s = runStudy('full-factorial', (x, _c, i) => 12 + 0.3 * x[0] + 0.5 * x[1] + noise(i) / 4)
+    const plannedFit = analyzeSeries(s, seriesList(s)[0]).fit
+
+    // Add an off-grid custom run outside the [-1, 1] DOE range, in its own isolated block.
+    const c1 = {
+      ...createCustomRun(s, { [s.factors[0].id]: 265, [s.factors[1].id]: 550 }),
+      status: 'done' as const,
+      results: { w: [12.6, 12.6], f: [0] },
+    }
+    const sCheck = { ...s, runs: [...s.runs, c1] }
+
+    // Default (validation check mode): fit is unchanged and designRegion stays anchored to planned runs.
+    const checkAnalysis = analyzeSeries(sCheck, seriesList(sCheck)[0])
+    expect(checkAnalysis.includeCustomRuns).toBe(false)
+    expect(checkAnalysis.fit.n).toBe(plannedFit.n)
+    expect(checkAnalysis.warnings.some((w) => w.includes('left out'))).toBe(false)
+    expect(checkAnalysis.customChecks).toHaveLength(1)
+    expect(checkAnalysis.customChecks[0].outsideRange).toBe(true)
+    expect(checkAnalysis.customChecks[0].insidePi).toBe(true)
+    expect(designRegion(sCheck).bounds).toEqual([
+      [-1, 1],
+      [-1, 1],
+    ])
+
+    // Augment mode with a second custom run sharing block 1: warns on custom inclusion, outside range, shared block, and isolated 1-run block.
+    const c2 = {
+      ...createCustomRun(sCheck, { [s.factors[0].id]: 235, [s.factors[1].id]: 550 }, { block: 1 }),
+      status: 'done' as const,
+      results: { w: [12.0, 12.0], f: [0] },
+    }
+    const sAug = {
+      ...sCheck,
+      runs: [...sCheck.runs, c2],
+      analysis: { series: {}, includeCustomRuns: true },
+    }
+    const augAnalysis = analyzeSeries(sAug, seriesList(sAug)[0])
+    expect(augAnalysis.includeCustomRuns).toBe(true)
+    expect(augAnalysis.fit.n).toBe(plannedFit.n + 2)
+    expect(augAnalysis.warnings.some((w) => w.includes('Includes 2 custom'))).toBe(true)
+    expect(augAnalysis.warnings.some((w) => w.includes('outside the planned DOE range'))).toBe(true)
+    expect(augAnalysis.warnings.some((w) => w.includes('a block with planned DOE runs'))).toBe(true)
+    expect(augAnalysis.warnings.some((w) => w.includes('alone in its block'))).toBe(true)
   })
 })

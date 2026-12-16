@@ -86,12 +86,13 @@ export interface SeriesData {
   excluded: number
 }
 
-export function seriesData(study: Study, series: Series): SeriesData {
+export function seriesData(study: Study, series: Series, includeCustom = Boolean(study.analysis?.includeCustomRuns)): SeriesData {
   const response = study.responses.find((r) => r.id === series.responseId)!
   const runs: Run[] = []
   const y: number[] = []
   for (const r of [...study.runs].sort((a, b) => a.order - b.order)) {
     if (r.status !== 'done' || !r.coded || r.archived) continue
+    if (!includeCustom && r.kind === 'custom') continue
     const v = seriesValue(r, series, response)
     if (v === null || !Number.isFinite(v)) continue
     runs.push(r)
@@ -105,7 +106,7 @@ export function seriesData(study: Study, series: Series): SeriesData {
     runs,
     blocks: new Set(blocks).size > 1 ? blocks : undefined,
     wholePlots: runs.every((r) => r.wholePlot) ? wholePlots : undefined,
-    excluded: study.runs.filter((r) => !r.archived).length - runs.length,
+    excluded: study.runs.filter((r) => !r.archived && (includeCustom || r.kind !== 'custom')).length - runs.length,
   }
 }
 
@@ -130,6 +131,15 @@ export function factorNames(study: Study): string[] {
   return ids.map((id) => study.factors.find((f) => f.id === id)?.name ?? '?')
 }
 
+export interface CustomRunCheck {
+  run: Run
+  observed: number
+  prediction: Prediction
+  residual: number
+  insidePi: boolean | null
+  outsideRange: boolean
+}
+
 export interface SeriesAnalysis {
   series: Series
   data: SeriesData
@@ -138,6 +148,8 @@ export interface SeriesAnalysis {
   reduction: Reduction | null
   splitPlot: SplitPlotResult | null
   curvature: CurvatureTest | null
+  includeCustomRuns: boolean
+  customChecks: CustomRunCheck[]
   warnings: string[]
 }
 
@@ -146,7 +158,8 @@ export function settingsFor(study: Study, key: string): SeriesSettings {
 }
 
 export function analyzeSeries(study: Study, series: Series): SeriesAnalysis {
-  const data = seriesData(study, series)
+  const includeCustomRuns = Boolean(study.analysis?.includeCustomRuns)
+  const data = seriesData(study, series, includeCustomRuns)
   const candidates = candidateTerms(study)
   const settings = settingsFor(study, series.key)
   const warnings: string[] = []
@@ -168,17 +181,17 @@ export function analyzeSeries(study: Study, series: Series): SeriesAnalysis {
   let splitPlot: SplitPlotResult | null = null
 
   if (settings.auto) {
-    // When a balanced split-plot analysis is available, reduce terms using stratum-specific p-values
+    // When a split-plot analysis is available, reduce terms using stratum-specific p-values
     // so whole-plot factors are judged against whole-plot error instead of subplot noise.
     const spInit =
-      htc.length && data.wholePlots && !data.blocks
-        ? splitPlotAnalysis({ x: data.x, y: data.y, terms: candidates, wholePlots: data.wholePlots, hardToChange: htc, factorNames: names })
+      htc.length && data.wholePlots
+        ? splitPlotAnalysis({ x: data.x, y: data.y, terms: candidates, blocks: data.blocks, wholePlots: data.wholePlots, hardToChange: htc, factorNames: names })
         : null
     if (spInit?.ok) {
       const aliasedKeys = new Set(spInit.aliased.map(termKey))
       let terms = spInit.fit.terms.filter((t) => !aliasedKeys.has(termKey(t)))
       let spCur = spInit.aliased.length
-        ? splitPlotAnalysis({ x: data.x, y: data.y, terms, wholePlots: data.wholePlots!, hardToChange: htc, factorNames: names })
+        ? splitPlotAnalysis({ x: data.x, y: data.y, terms, blocks: data.blocks, wholePlots: data.wholePlots!, hardToChange: htc, factorNames: names })
         : spInit
       if (spCur.ok) {
         const steps: Reduction['steps'] = []
@@ -188,7 +201,7 @@ export function analyzeSeries(study: Study, series: Series): SeriesAnalysis {
           if (!worst || worst.p! <= DEFAULT_ALPHA || terms.length <= 1) break
           steps.push({ term: worst.source, p: worst.p, reason: `${worst.stratum === 'whole' ? 'whole-plot' : 'subplot'} p = ${worst.p!.toFixed(3)} > ${DEFAULT_ALPHA}` })
           terms = terms.filter((t) => termKey(t) !== termKey(worst.term!))
-          const next = splitPlotAnalysis({ x: data.x, y: data.y, terms, wholePlots: data.wholePlots!, hardToChange: htc, factorNames: names })
+          const next = splitPlotAnalysis({ x: data.x, y: data.y, terms, blocks: data.blocks, wholePlots: data.wholePlots!, hardToChange: htc, factorNames: names })
           if (!next.ok) break
           spCur = next
         }
@@ -215,9 +228,7 @@ export function analyzeSeries(study: Study, series: Series): SeriesAnalysis {
   }
 
   if (!splitPlot && htc.length && data.wholePlots) {
-    splitPlot = data.blocks
-      ? { ok: false, reason: 'Split-plot analysis with blocks is not supported; the tests below treat runs as fully randomized.' }
-      : splitPlotAnalysis({ x: data.x, y: data.y, terms: fit.terms, wholePlots: data.wholePlots, hardToChange: htc, factorNames: names })
+    splitPlot = splitPlotAnalysis({ x: data.x, y: data.y, terms: fit.terms, blocks: data.blocks, wholePlots: data.wholePlots, hardToChange: htc, factorNames: names })
   }
   if (splitPlot?.ok && splitPlot.aliased.length > 0) {
     warnings.push(`Confounded with whole plots (not estimable separately): ${splitPlot.aliased.map((t) => termName(t, names)).join(', ')}.`)
@@ -227,17 +238,73 @@ export function analyzeSeries(study: Study, series: Series): SeriesAnalysis {
   const twoLevel = study.design?.type === 'full-factorial' || study.design?.type === 'fractional-factorial' || study.design?.type === 'plackett-burman'
   if (twoLevel) {
     const centers = data.runs.flatMap((r, i) => (r.kind === 'center' ? [data.y[i]] : []))
-    const corners = data.runs.flatMap((r, i) => (r.kind !== 'center' ? [data.y[i]] : []))
+    const corners = data.runs.flatMap((r, i) => (r.kind === 'factorial' || r.kind === undefined ? [data.y[i]] : []))
     curvature = curvatureTest(corners, centers)
   }
 
-  return { series, data, candidates, fit, reduction, splitPlot, curvature, warnings }
+  const region = designRegion(study)
+  const customChecks: CustomRunCheck[] = []
+  if (!includeCustomRuns) {
+    const response = study.responses.find((r) => r.id === series.responseId)!
+    const predictAt = splitPlot?.ok ? splitPlot.predict : fit.predict
+    for (const run of [...study.runs].sort((a, b) => a.order - b.order)) {
+      if (run.archived || run.kind !== 'custom' || run.status !== 'done' || !run.coded) continue
+      const v = seriesValue(run, series, response)
+      if (v === null || !Number.isFinite(v)) continue
+      const observed = toDisplay(v, series.quantity, study.units)
+      const prediction = predictAt(run.coded)
+      const residual = observed - prediction.fit
+      const insidePi = prediction.pi ? observed >= prediction.pi[0] && observed <= prediction.pi[1] : null
+      customChecks.push({ run, observed, prediction, residual, insidePi, outsideRange: pointOutsideRegion(run.coded, region) })
+    }
+  } else {
+    const customInFit = data.runs.filter((r) => r.kind === 'custom')
+    if (customInFit.length > 0) {
+      warnings.push(`Includes ${customInFit.length} custom (non-planned) run${customInFit.length === 1 ? '' : 's'} in the model fit.`)
+      const outRuns = customInFit.filter((r) => pointOutsideRegion(r.coded!, region))
+      if (outRuns.length > 0) {
+        warnings.push(`Custom run${outRuns.length > 1 ? 's' : ''} ${outRuns.map((r) => r.order).join(', ')} sit${outRuns.length === 1 ? 's' : ''} outside the planned DOE range (extrapolation risk).`)
+      }
+      const highInfl = customInFit.filter((r) => {
+        const idx = data.runs.indexOf(r)
+        const ck = fit.cooks[idx]
+        return ck !== null && ck > 1
+      })
+      if (highInfl.length > 0) {
+        warnings.push(`Custom run${highInfl.length > 1 ? 's' : ''} ${highInfl.map((r) => r.order).join(', ')} ha${highInfl.length === 1 ? 's' : 've'} high influence (Cook’s distance > 1); compare with custom runs excluded.`)
+      }
+      const plannedBlocks = new Set(data.runs.filter((r) => r.kind !== 'custom').map((r) => r.block ?? 1))
+      const shared = customInFit.filter((r) => plannedBlocks.has(r.block ?? 1))
+      if (shared.length > 0) {
+        warnings.push(`Custom run${shared.length > 1 ? 's' : ''} ${shared.map((r) => r.order).join(', ')} share${shared.length === 1 ? 's' : ''} a block with planned DOE runs; any shift or material-lot drift can bias effects.`)
+      }
+      if (data.blocks) {
+        const blockCounts = new Map<number, number>()
+        for (const b of data.blocks) blockCounts.set(b, (blockCounts.get(b) ?? 0) + 1)
+        const isolated = customInFit.filter((r) => blockCounts.get(r.block ?? 1) === 1)
+        if (isolated.length > 0) {
+          warnings.push(`Custom run${isolated.length > 1 ? 's' : ''} ${isolated.map((r) => r.order).join(', ')} ${isolated.length === 1 ? 'is' : 'are'} alone in ${isolated.length === 1 ? 'its' : 'their'} block, so the block term absorbs ${isolated.length === 1 ? 'it' : 'them'} without informing factor effects.`)
+        }
+      }
+    }
+  }
+
+  return { series, data, candidates, fit, reduction, splitPlot, curvature, includeCustomRuns, customChecks, warnings }
 }
 
-/** The tested region in coded units; a rotatable CCD is only supported inside its sphere. */
+/** True when a coded point sits outside the tested DOE region box or rotatable sphere. */
+export function pointOutsideRegion(coded: number[], region: Region): boolean {
+  const eps = 1e-6
+  if (region.bounds.some(([lo, hi], j) => coded[j] < lo - eps || coded[j] > hi + eps)) return true
+  if (region.radius !== undefined && Math.hypot(...coded) > region.radius + eps) return true
+  return false
+}
+
+/** The tested region in coded units; anchored to planned DOE runs when present. */
 export function designRegion(study: Study): Region {
   const k = study.design?.factorIds.length ?? 0
-  const coded = study.runs.flatMap((r) => (r.coded && !r.archived ? [r.coded] : []))
+  const planned = study.runs.flatMap((r) => (r.coded && !r.archived && r.kind !== 'custom' ? [r.coded] : []))
+  const coded = planned.length ? planned : study.runs.flatMap((r) => (r.coded && !r.archived ? [r.coded] : []))
   const bounds = Array.from({ length: k }, (_, j): [number, number] => {
     const v = coded.map((c) => c[j])
     return [Math.min(-1, ...v), Math.max(1, ...v)]
@@ -293,12 +360,17 @@ export function goalsInUse(study: Study): { series: Series; goal: ResponseGoal }
   })
 }
 
+/** Prediction at a coded point using the split-plot mixed model when available. */
+export function predictSeries(a: SeriesAnalysis, point: number[], confidence = 0.95): Prediction {
+  return a.splitPlot?.ok ? a.splitPlot.predict(point, confidence) : a.fit.predict(point, confidence)
+}
+
 export function optimizeStudy(study: Study, fixed?: (number | null)[]): OptimizationOutcome {
   const used = goalsInUse(study)
   if (!used.length) throw new Error('Set a goal for at least one response.')
-  const fits = used.map((u) => analyzeSeries(study, u.series).fit)
+  const analyses = used.map((u) => analyzeSeries(study, u.series))
   const result = optimize({
-    predict: fits.map((f) => (x: number[]) => f.predict(x).fit),
+    predict: analyses.map((a) => (x: number[]) => predictSeries(a, x).fit),
     goals: used.map((u) => u.goal),
     region: designRegion(study),
     fixed,
@@ -307,7 +379,7 @@ export function optimizeStudy(study: Study, fixed?: (number | null)[]): Optimiza
   return {
     result,
     settings: decode(study, result.x),
-    items: used.map((u, i) => ({ series: u.series, goal: u.goal, prediction: fits[i].predict(result.x), desirability: result.individual[i] })),
+    items: used.map((u, i) => ({ series: u.series, goal: u.goal, prediction: predictSeries(analyses[i], result.x), desirability: result.individual[i] })),
   }
 }
 
@@ -323,11 +395,12 @@ export function confirmStudy(study: Study): ConfirmationOutcome[] {
   const conf = study.analysis?.confirmation
   if (!x || !conf) return []
   return goalsInUse(study).map(({ series }) => {
-    const fit = analyzeSeries(study, series).fit
-    const p = fit.predict(x)
+    const a = analyzeSeries(study, series)
+    const p = predictSeries(a, x)
     const observed = (conf.values[series.key] ?? []).flatMap((v) => (v === null ? [] : [toDisplay(v, series.quantity, study.units)]))
     if (!observed.length) return { series, predicted: p.fit, check: null }
-    if (fit.mse === null) return { series, predicted: p.fit, check: null, error: 'The model has no error degrees of freedom, so it gives no interval.' }
-    return { series, predicted: p.fit, check: confirmationCheck(p.fit, p.leverage, fit.mse, fit.dfError, observed) }
+    if (a.splitPlot?.ok) return { series, predicted: p.fit, check: a.splitPlot.confirm(x, observed) }
+    if (a.fit.mse === null) return { series, predicted: p.fit, check: null, error: 'The model has no error degrees of freedom, so it gives no interval.' }
+    return { series, predicted: p.fit, check: confirmationCheck(p.fit, p.leverage, a.fit.mse, a.fit.dfError, observed) }
   })
 }

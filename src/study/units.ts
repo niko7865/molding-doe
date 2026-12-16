@@ -11,6 +11,7 @@ export type Quantity =
   | 'rotation'
   | 'mass'
   | 'length'
+  | 'area'
   | 'none'
 
 interface UnitDef {
@@ -49,6 +50,7 @@ export const UNITS: Record<Quantity, UnitDef> = {
   rotation: scale('rpm', 'rpm', 1),
   mass: scale('g', 'oz', 1 / 28.349523125),
   length: scale('mm', 'in', 1 / 25.4),
+  area: scale('cm²', 'in²', 1 / 6.4516),
   none: scale('', '', 1),
 }
 

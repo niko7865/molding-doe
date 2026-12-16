@@ -20,6 +20,7 @@ export type ResultBasis = 'fit' | 'data'
 // 1. Viscosity curve -------------------------------------------------------------------------
 
 export interface ViscosityPoint {
+  rowIndex: number
   speed: number
   fillTime: number
   /** Plastic pressure, bar. */
@@ -106,8 +107,11 @@ export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?:
   const xAxis: ViscosityAxis = v.xAxis ?? 'speed'
   const xOf = (p: { speed: number; shearRate: number }) => (xAxis === 'shear' ? p.shearRate : p.speed)
   const raw = v.rows
-    .filter((r) => finite(r.speed) && finite(r.fillTime) && finite(r.pressure) && r.fillTime! > 0)
-    .map((r) => ({ speed: r.speed!, fillTime: r.fillTime!, shearRate: 1 / r.fillTime!, pressure: r.pressure! * v.ratio }))
+    .flatMap((r, rowIndex) =>
+      finite(r.speed) && finite(r.fillTime) && finite(r.pressure) && r.fillTime! > 0
+        ? [{ rowIndex, speed: r.speed!, fillTime: r.fillTime!, shearRate: 1 / r.fillTime!, pressure: r.pressure! * v.ratio }]
+        : [],
+    )
     .sort((a, b) => xOf(a) - xOf(b) || a.speed - b.speed)
   const points: ViscosityPoint[] = raw.map((r, i) => {
     const viscosity = r.pressure * r.fillTime
@@ -278,6 +282,7 @@ function fittedShortest(f: PlateauFit, c: NonNullable<Guide['cooling']>, hasSpec
   // Time at which the remaining gap to the plateau shrinks to `room` (≥ 0).
   const reach = (room: number) => (room <= 0 ? null : Math.abs(f.gap) <= room ? f.x0 : f.x0 + f.tau * Math.log(Math.abs(f.gap) / room))
   if (!hasSpec) return reach(STABLE_FRACTION * Math.abs(f.gap))
+  if (c.specLow !== undefined && c.specHigh !== undefined && c.specLow > c.specHigh) return null
   if ((c.specLow !== undefined && f.plateau < c.specLow) || (c.specHigh !== undefined && f.plateau > c.specHigh)) return null
   // Rising curves approach from below, so only the low limit can be broken; falling ones only the high.
   if (f.gap > 0) return c.specLow === undefined ? f.x0 : reach(f.plateau - c.specLow)

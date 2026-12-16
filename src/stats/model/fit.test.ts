@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { fractionalFactorialDesign } from '../designs/fractional'
 import { fullFactorial } from '../designs/fullFactorial'
 import { fitModel } from './fit'
-import { factorialTerms, standardTerms, termName } from './terms'
+import { reduceModel } from './reduce'
+import { factorialTerms, standardTerms, termKey, termName } from './terms'
 
 describe('fitModel', () => {
   it('drops terms aliased in a fractional factorial', () => {
@@ -40,5 +41,26 @@ describe('fitModel', () => {
     expect(fit.predRSquared).not.toBeNull()
     expect(fit.predRSquared!).toBeLessThan(fit.rSquared)
     expect(fit.cooks.every((c) => c !== null && c >= 0)).toBe(true)
+  })
+
+  it('matches drop-one SSE for Type III sums of squares on an unbalanced design', () => {
+    // Non-orthogonal unbalanced rows.
+    const x = fullFactorial(3).slice(1)
+    const y = [12.1, 14.3, 11.8, 16.5, 13.0, 15.2, 18.4]
+    const terms = standardTerms(3, 'linear')
+    const full = fitModel({ x, y, terms })
+    terms.forEach((t, j) => {
+      const reduced = fitModel({ x, y, terms: terms.filter((other) => termKey(other) !== termKey(t)) })
+      const expectedSs = reduced.anova.residual.ss - full.anova.residual.ss
+      expect(full.anova.terms[j].ss).toBeCloseTo(expectedSs, 9)
+    })
+  })
+
+  it('fits and reduces a 64-run 2^6 design with up to 4-factor interactions cleanly', () => {
+    const x = fullFactorial(6)
+    // Put small variance in 5-factor interactions (orthogonal to all ≤4-factor model terms).
+    const y = x.map((r) => 50 + 3 * r[0] - 2 * r[2] + 1.5 * r[0] * r[2] + 0.05 * r[0] * r[1] * r[2] * r[3] * r[4] + 0.05 * r[1] * r[2] * r[3] * r[4] * r[5])
+    const red = reduceModel({ x, y, terms: factorialTerms(6, 4) })
+    expect(red.terms.map((t) => termName(t))).toEqual(['A', 'C', 'AC'])
   })
 })

@@ -1,6 +1,8 @@
 import type { GuideKey } from '../guide/studies'
-import type { Guide, Run, Study } from './schema'
+import type { CustomSetting, Guide, Run, Study } from './schema'
 import { GUIDE_ORDER } from './settings'
+
+export type GuideConflictPart = 'rows' | 'notes' | 'skipped' | 'setting' | 'customSettings' | 'options'
 
 /**
  * One field where the two copies disagree and neither side is empty.
@@ -10,7 +12,7 @@ export type Conflict =
   | { runId: string; runOrder: number; field: 'result'; responseId: string; cavity: number; mine: number; theirs: number }
   | { runId: string; runOrder: number; field: 'status'; mine: Run['status']; theirs: Run['status']; theirsAbortReason?: string }
   | { runId: string; runOrder: number; field: 'notes'; mine: string; theirs: string }
-  | { field: 'guide'; studyKey: GuideKey; mine: NonNullable<Guide[GuideKey]>; theirs: NonNullable<Guide[GuideKey]> }
+  | { field: 'guide'; studyKey: GuideKey; part: GuideConflictPart; settingKey?: string; mine: NonNullable<Guide[GuideKey]>; theirs: NonNullable<Guide[GuideKey]> }
   | { field: 'confirmation'; seriesKey: string; runIndex: number; mine: number; theirs: number }
 
 export interface MergeResult {
@@ -23,23 +25,159 @@ export interface MergeResult {
 
 export class MergeError extends Error {}
 
+const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'fit', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
+
+function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
+  if (a == null && b == null) return true
+  if (a == null || b == null) return false
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+}
+
+function rowHasData(r: unknown): boolean {
+  if (Array.isArray(r)) return r.some((v) => v !== null && v !== undefined)
+  if (typeof r !== 'object' || r === null) return false
+  if ('weight' in r) return r.weight !== null
+  if ('value' in r) return r.value !== null
+  if ('pressure' in r) return r.pressure !== null
+  if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
+  return false
+}
+
+function sameRow(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const len = Math.max(a.length, b.length)
+    for (let i = 0; i < len; i++) if (!sameNum(a[i] ?? null, b[i] ?? null)) return false
+    return true
+  }
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return a === b
+  const ra = a as Record<string, unknown>
+  const rb = b as Record<string, unknown>
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)])
+  for (const k of keys) {
+    const va = ra[k] ?? null
+    const vb = rb[k] ?? null
+    if (typeof va === 'number' || typeof vb === 'number') {
+      if (!sameNum(va as number | null, vb as number | null)) return false
+    } else if (va !== vb) {
+      return false
+    }
+  }
+  return true
+}
+
+function sameRows(a: unknown[] | undefined, b: unknown[] | undefined): boolean {
+  const ra = (a ?? []).filter(rowHasData)
+  const rb = (b ?? []).filter(rowHasData)
+  if (ra.length !== rb.length) return false
+  return ra.every((row, i) => sameRow(row, rb[i]))
+}
+
+function normalizeCustom(list: CustomSetting[] | undefined) {
+  return (list ?? [])
+    .filter((c) => c.value !== undefined)
+    .map((c) => ({ name: c.name.trim(), quantity: c.quantity, value: c.value! }))
+    .sort((a, b) => a.quantity.localeCompare(b.quantity) || a.name.localeCompare(b.name))
+}
+
+function sameCustomSettings(a: CustomSetting[] | undefined, b: CustomSetting[] | undefined): boolean {
+  const ca = normalizeCustom(a)
+  const cb = normalizeCustom(b)
+  if (ca.length !== cb.length) return false
+  return ca.every((x, i) => x.name === cb[i].name && x.quantity === cb[i].quantity && sameNum(x.value, cb[i].value))
+}
+
 function hasGuideData(entry: Guide[GuideKey] | undefined): boolean {
   if (!entry) return false
   if (entry.skipped) return true
   if (entry.notes?.trim()) return true
   if (entry.settings && Object.keys(entry.settings).length > 0) return true
   if (entry.customSettings?.some((c) => c.value !== undefined)) return true
-  if ('rows' in entry && Array.isArray(entry.rows)) {
-    return entry.rows.some((r) => {
-      if (Array.isArray(r)) return r.some((v) => v !== null)
-      if ('weight' in r) return r.weight !== null
-      if ('value' in r) return r.value !== null
-      if ('pressure' in r) return r.pressure !== null
-      if ('temp' in r) return r.temp !== null || r.hold !== null
-      return false
-    })
-  }
+  if ('rows' in entry && Array.isArray(entry.rows)) return entry.rows.some(rowHasData)
   return false
+}
+
+function mergeGuideEntry(
+  key: GuideKey,
+  myEntry: NonNullable<Guide[GuideKey]>,
+  theirEntry: NonNullable<Guide[GuideKey]>,
+  conflicts: Conflict[],
+): { entry: NonNullable<Guide[GuideKey]>; filled: number } {
+  let filled = 0
+  const next = { ...myEntry } as Record<string, unknown>
+  const mine = myEntry as Record<string, unknown>
+  const theirs = theirEntry as Record<string, unknown>
+
+  if (Boolean(myEntry.skipped) !== Boolean(theirEntry.skipped)) {
+    conflicts.push({ field: 'guide', studyKey: key, part: 'skipped', mine: myEntry, theirs: theirEntry })
+  }
+
+  const myNotes = (myEntry.notes ?? '').trim()
+  const theirNotes = (theirEntry.notes ?? '').trim()
+  if (theirNotes && !myNotes) {
+    next.notes = theirEntry.notes
+    filled++
+  } else if (myNotes && theirNotes && myNotes !== theirNotes) {
+    conflicts.push({ field: 'guide', studyKey: key, part: 'notes', mine: myEntry, theirs: theirEntry })
+  }
+
+  const mySettings = myEntry.settings ?? {}
+  const theirSettings = theirEntry.settings ?? {}
+  const settingKeys = new Set([...Object.keys(mySettings), ...Object.keys(theirSettings)])
+  const mergedSettings = { ...mySettings }
+  let settingsChanged = false
+  for (const sk of settingKeys) {
+    const mv = mySettings[sk]
+    const tv = theirSettings[sk]
+    if (tv === undefined) continue
+    if (mv === undefined) {
+      mergedSettings[sk] = tv
+      settingsChanged = true
+      filled++
+    } else if (!sameNum(mv, tv)) {
+      conflicts.push({ field: 'guide', studyKey: key, part: 'setting', settingKey: sk, mine: myEntry, theirs: theirEntry })
+    }
+  }
+  if (settingsChanged) next.settings = mergedSettings
+
+  const myHasCustom = (myEntry.customSettings ?? []).some((c) => c.value !== undefined)
+  const theirHasCustom = (theirEntry.customSettings ?? []).some((c) => c.value !== undefined)
+  if (!myHasCustom && theirHasCustom) {
+    next.customSettings = theirEntry.customSettings
+    filled++
+  } else if (myHasCustom && theirHasCustom && !sameCustomSettings(myEntry.customSettings, theirEntry.customSettings)) {
+    conflicts.push({ field: 'guide', studyKey: key, part: 'customSettings', mine: myEntry, theirs: theirEntry })
+  }
+
+  const myRows = (mine.rows as unknown[] | undefined) ?? []
+  const theirRows = (theirs.rows as unknown[] | undefined) ?? []
+  const myHasRows = myRows.some(rowHasData)
+  const theirHasRows = theirRows.some(rowHasData)
+  if (!myHasRows && theirHasRows) {
+    next.rows = theirs.rows
+    filled++
+  } else if (myHasRows && theirHasRows && !sameRows(myRows, theirRows)) {
+    conflicts.push({ field: 'guide', studyKey: key, part: 'rows', mine: myEntry, theirs: theirEntry })
+  }
+
+  let optionConflict = false
+  for (const opt of GUIDE_OPTION_KEYS) {
+    const mv = mine[opt]
+    const tv = theirs[opt]
+    if (tv === undefined) continue
+    if (mv === undefined) {
+      next[opt] = tv
+      filled++
+    } else if (typeof mv === 'number' && typeof tv === 'number') {
+      if (!sameNum(mv, tv)) optionConflict = true
+    } else if (mv !== tv) {
+      optionConflict = true
+    }
+  }
+  if (optionConflict) {
+    conflicts.push({ field: 'guide', studyKey: key, part: 'options', mine: myEntry, theirs: theirEntry })
+  }
+
+  return { entry: next as NonNullable<Guide[GuideKey]>, filled }
 }
 
 function sameOptimum(a: number[] | undefined, b: number[] | undefined): boolean {
@@ -109,7 +247,7 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
     return { ...run, results, status, abortReason, notes, updatedAt }
   })
 
-  // Merge scientific molding studies.
+  // Merge scientific molding studies granularly by part (rows, settings, notes, options).
   let guide = mine.guide
   for (const key of GUIDE_ORDER) {
     const myEntry = mine.guide?.[key]
@@ -118,8 +256,10 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
     if (!hasGuideData(myEntry)) {
       guide = { ...guide, [key]: theirEntry }
       filled++
-    } else if (JSON.stringify(myEntry) !== JSON.stringify(theirEntry)) {
-      conflicts.push({ field: 'guide', studyKey: key, mine: myEntry!, theirs: theirEntry! })
+    } else {
+      const mergedEntry = mergeGuideEntry(key, myEntry!, theirEntry!, conflicts)
+      filled += mergedEntry.filled
+      guide = { ...guide, [key]: mergedEntry.entry }
     }
   }
 
@@ -170,7 +310,35 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
 export function resolveConflict(study: Study, conflict: Conflict, pick: 'mine' | 'theirs'): Study {
   if (pick === 'mine') return study
   if (conflict.field === 'guide') {
-    return { ...study, guide: { ...study.guide, [conflict.studyKey]: conflict.theirs } }
+    const current = { ...((study.guide?.[conflict.studyKey] ?? conflict.mine) as Record<string, unknown>) }
+    const theirs = conflict.theirs as Record<string, unknown>
+    switch (conflict.part) {
+      case 'skipped':
+        if (theirs.skipped === undefined) delete current.skipped
+        else current.skipped = theirs.skipped
+        break
+      case 'notes':
+        current.notes = theirs.notes
+        break
+      case 'rows':
+        current.rows = theirs.rows
+        break
+      case 'customSettings':
+        current.customSettings = theirs.customSettings
+        break
+      case 'setting':
+        current.settings = {
+          ...((current.settings as Record<string, number> | undefined) ?? {}),
+          [conflict.settingKey!]: (theirs.settings as Record<string, number>)[conflict.settingKey!],
+        }
+        break
+      case 'options':
+        for (const opt of GUIDE_OPTION_KEYS) {
+          if (theirs[opt] !== undefined) current[opt] = theirs[opt]
+        }
+        break
+    }
+    return { ...study, guide: { ...study.guide, [conflict.studyKey]: current as NonNullable<Guide[GuideKey]> } }
   }
   if (conflict.field === 'confirmation') {
     const a = study.analysis ?? { series: {} }

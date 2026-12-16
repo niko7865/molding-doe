@@ -1,6 +1,7 @@
 import { checkMaterial } from '../study/material'
 import type { Material, Study } from '../study/schema'
 import type { Workspace } from '../study/useWorkspace'
+import { useDialog } from './dialogContext'
 import { FIELDS, isTemperature, materialCheckText, type RangeKey } from './materialText'
 import { NumberField } from './NumberField'
 
@@ -20,6 +21,7 @@ export function MaterialChecks({ study }: { study: Study }) {
 
 export function MaterialCard({ ws, study }: { ws: Workspace; study: Study }) {
   const m = study.material
+  const dialog = useDialog()
   const set = (material: Material | undefined) => ws.update((s) => ({ ...s, material }))
   const setRange = (key: RangeKey, side: 'low' | 'high', v: number | undefined) => {
     if (!m) return
@@ -33,7 +35,18 @@ export function MaterialCard({ ws, study }: { ws: Workspace; study: Study }) {
       <div className="row spread">
         <h2>Material</h2>
         {m ? (
-          <button className="link danger" onClick={() => confirm('Remove the material data from this study?') && set(undefined)}>
+          <button
+            className="link danger"
+            onClick={async () => {
+              const ok = await dialog.confirm({
+                title: 'Remove material data',
+                message: 'Remove the material data from this study?',
+                confirmLabel: 'Remove',
+                danger: true,
+              })
+              if (ok) set(undefined)
+            }}
+          >
             Remove material
           </button>
         ) : (

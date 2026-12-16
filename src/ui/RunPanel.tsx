@@ -1,7 +1,10 @@
 import { useState } from 'react'
+import { createCustomRun, defaultCustomBlock, designIsStale } from '../study/design'
+import { checkMachineLimits } from '../study/presets'
 import type { Response, Run, Study } from '../study/schema'
 import { unitLabel } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
+import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
 
@@ -20,13 +23,14 @@ function missingValues(run: Run, study: Study): number {
   return study.responses.reduce((n, resp) => n + (run.results[resp.id] ?? []).filter((v) => v === null).length, 0)
 }
 
-function RunSheet({ study, onOpen }: { study: Study; onOpen: (id: string) => void }) {
+function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: string) => void; onAddCustom?: () => void }) {
   const runs = byOrder(study)
   const blocks = new Set(runs.map((r) => r.block)).size > 1
   const plots = runs.some((r) => r.wholePlot)
   const stages = runs.some((r) => (r.stage ?? 1) > 1)
   const done = runs.filter((r) => r.status === 'done').length
   const [printed] = useState(() => new Date().toLocaleDateString())
+  const canAddCustom = Boolean(study.design) && !designIsStale(study)
   return (
     <section className="card sheet">
       <div className="row spread">
@@ -35,6 +39,11 @@ function RunSheet({ study, onOpen }: { study: Study; onOpen: (id: string) => voi
           <span className="muted">
             {done} of {runs.length} done
           </span>
+          {onAddCustom && canAddCustom && (
+            <button className="btn" onClick={onAddCustom}>
+              + Add custom run
+            </button>
+          )}
           <button className="btn" onClick={() => window.print()}>
             Print
           </button>
@@ -71,6 +80,7 @@ function RunSheet({ study, onOpen }: { study: Study; onOpen: (id: string) => voi
                     {r.order}
                   </button>
                   <span className="print-only">{r.order}</span>
+                  {r.kind === 'custom' && <span className="tag">Custom</span>}
                 </td>
                 {stages && <td>{r.stage ?? 1}</td>}
                 {blocks && <td>{r.block}</td>}
@@ -146,12 +156,20 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
   const run = runs[idx]
   const prev = idx > 0 ? runs[idx - 1] : null
   const [shots, setShots] = useState<Record<string, number>>({})
+  const dialog = useDialog()
   const shotCount = shots[run.id] ?? 0
   const missing = missingValues(run, study)
   const goTo = (i: number) => runs[i] && onSelect(runs[i].id)
 
-  const finish = () => {
-    if (missing > 0 && !confirm(`${missing} value${missing === 1 ? ' is' : 's are'} still blank. Mark this run done anyway?`)) return
+  const finish = async () => {
+    if (missing > 0) {
+      const ok = await dialog.confirm({
+        title: `Finish run ${run.order}`,
+        message: `${missing} value${missing === 1 ? ' is' : 's are'} still blank. Mark this run done anyway?`,
+        confirmLabel: 'Mark done',
+      })
+      if (!ok) return
+    }
     updateRun(ws, run.id, { status: 'done' })
     const next = runs.slice(idx + 1).find((r) => r.status === 'pending') ?? runs.find((r) => r.status === 'pending' && r.id !== run.id)
     if (next) onSelect(next.id)
@@ -167,7 +185,7 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
           <span className="muted small">
             {run.block && new Set(runs.map((r) => r.block)).size > 1 ? `Block ${run.block} · ` : ''}
             {run.wholePlot ? `Whole plot ${run.wholePlot} · ` : ''}
-            {run.kind === 'center' ? 'Center point · ' : run.kind === 'axial' ? 'Axial point · ' : ''}
+            {run.kind === 'custom' ? 'Custom run · ' : run.kind === 'center' ? 'Center point · ' : run.kind === 'axial' ? 'Axial point · ' : ''}
             {STATUS_LABEL[run.status]}
           </span>
         </div>
@@ -229,6 +247,24 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
           </button>
         </div>
         <div className="row">
+          {run.kind === 'custom' && (
+            <button
+              className="btn danger"
+              onClick={async () => {
+                const ok = await dialog.confirm({
+                  title: `Remove custom run ${run.order}`,
+                  message: 'Remove this custom run and its recorded results?',
+                  confirmLabel: 'Remove run',
+                  danger: true,
+                })
+                if (!ok) return
+                ws.update((s) => ({ ...s, runs: s.runs.filter((r) => r.id !== run.id) }))
+                onClose()
+              }}
+            >
+              Remove run
+            </button>
+          )}
           {run.status !== 'pending' ? (
             <button className="btn" onClick={() => updateRun(ws, run.id, { status: 'pending', abortReason: undefined })}>
               Reopen run
@@ -236,8 +272,15 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
           ) : (
             <button
               className="btn danger"
-              onClick={() => {
-                const reason = prompt('Why was this run aborted?')
+              onClick={async () => {
+                const reason = await dialog.prompt({
+                  title: 'Abort run',
+                  message: `Record why run ${run.order} could not be completed.`,
+                  label: 'Reason',
+                  placeholder: 'e.g. heater fault, short shot, material out',
+                  confirmLabel: 'Abort run',
+                  danger: true,
+                })
                 if (reason !== null) updateRun(ws, run.id, { status: 'aborted', abortReason: reason })
               }}
             >
@@ -255,8 +298,128 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
   )
 }
 
+function AddCustomRunCard({
+  study,
+  ws,
+  onAdded,
+  onCancel,
+}: {
+  study: Study
+  ws: Workspace
+  onAdded: (id: string) => void
+  onCancel: () => void
+}) {
+  const factors = (study.design?.factorIds ?? []).map((id) => study.factors.find((f) => f.id === id)!)
+  const [settings, setSettings] = useState<Record<string, number>>(() => Object.fromEntries(factors.map((f) => [f.id, (f.low + f.high) / 2])))
+  const [block, setBlock] = useState(() => defaultCustomBlock(study))
+  const [notes, setNotes] = useState('')
+  const [groupHtc, setGroupHtc] = useState(true)
+
+  const htcFactors = factors.filter((f) => f.hardToChange)
+  const matchingHtcRun =
+    htcFactors.length > 0
+      ? study.runs.find(
+          (r) =>
+            !r.archived &&
+            r.kind === 'custom' &&
+            r.wholePlot !== undefined &&
+            htcFactors.every((f) => r.settings[f.id] !== undefined && Math.abs(r.settings[f.id] - settings[f.id]) <= 1e-9),
+        )
+      : undefined
+  const outOfRange = factors.filter((f) => settings[f.id] < f.low - 1e-9 || settings[f.id] > f.high + 1e-9)
+  const violations = checkMachineLimits(factors, settings, study.machine, study.projectedArea)
+
+  const submit = () => {
+    const run = createCustomRun(
+      study,
+      settings,
+      {
+        block,
+        wholePlot: matchingHtcRun && groupHtc ? matchingHtcRun.wholePlot : undefined,
+        notes: notes.trim(),
+      },
+    )
+    ws.update((s) => ({ ...s, runs: [...s.runs, run] }))
+    onAdded(run.id)
+  }
+
+  return (
+    <section className="card no-print">
+      <div className="row spread">
+        <h2>Add custom run</h2>
+        <button className="link" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      <p className="muted small">
+        Record a condition run before or outside the DOE plan. By default it is checked against the DOE model without altering the fit; you can optionally include it on the Analyze tab.
+      </p>
+      <div className="grid">
+        {factors.map((f) => (
+          <NumberField
+            key={f.id}
+            label={f.name}
+            value={settings[f.id]}
+            quantity={f.quantity}
+            units={study.units}
+            onChange={(v) => v !== undefined && setSettings((prev) => ({ ...prev, [f.id]: v }))}
+          />
+        ))}
+        <NumberField
+          label="Block"
+          value={block}
+          quantity="none"
+          units="metric"
+          min={1}
+          integer
+          onChange={(v) => v !== undefined && v >= 1 && setBlock(Math.round(v))}
+        />
+      </div>
+      <p className="muted small">Put pre-DOE or different-day runs in their own block so shift or material-lot drift doesn’t bias effects.</p>
+      {htcFactors.length > 0 &&
+        (matchingHtcRun ? (
+          <label className="check">
+            <input type="checkbox" checked={groupHtc} onChange={(e) => setGroupHtc(e.target.checked)} />
+            Group with custom run {matchingHtcRun.order} (whole plot {matchingHtcRun.wholePlot})
+          </label>
+        ) : (
+          <p className="muted small">Hard-to-change factors are present: this run will be placed in its own whole plot.</p>
+        ))}
+      {outOfRange.length > 0 && (
+        <p className="warn small">
+          Outside the DOE low/high range for {outOfRange.map((f) => f.name).join(', ')}.
+        </p>
+      )}
+      {violations.length > 0 && (
+        <ul className="notes warn small">
+          {violations.map((v, i) => {
+            const q = v.limitName === 'clampForce' ? 'force' : factors.find((f) => f.id === v.factorId)!.quantity
+            return (
+              <li key={i}>
+                {v.limitName === 'clampForce'
+                  ? `${v.factorName} needs clamp force ${formatValue(v.value, q, study)} (limit ${formatValue(v.limit, q, study)}).`
+                  : `${v.factorName} ${formatValue(v.value, q, study)} exceeds press limit ${formatValue(v.limit, q, study)}.`}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <label className="field">
+        <span>Notes</span>
+        <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Pre-DOE baseline shot or molding study point" />
+      </label>
+      <div className="row">
+        <button className="btn primary" onClick={submit}>
+          Add & enter results
+        </button>
+      </div>
+    </section>
+  )
+}
+
 export function RunPanel({ ws, study }: { ws: Workspace; study: Study }) {
   const [openRun, setOpenRun] = useState<string | null>(null)
+  const [addingCustom, setAddingCustom] = useState(false)
   if (study.runs.length === 0) {
     return (
       <section className="card">
@@ -282,7 +445,18 @@ export function RunPanel({ ws, study }: { ws: Workspace; study: Study }) {
         </div>
         <p className="muted small">On a tablet at the press, run mode shows one run per screen. When you are done, save the study file and merge it into the engineer's copy from the Study tab.</p>
       </section>
-      <RunSheet study={study} onOpen={setOpenRun} />
+      {addingCustom && (
+        <AddCustomRunCard
+          study={study}
+          ws={ws}
+          onAdded={(id) => {
+            setAddingCustom(false)
+            setOpenRun(id)
+          }}
+          onCancel={() => setAddingCustom(false)}
+        />
+      )}
+      <RunSheet study={study} onOpen={setOpenRun} onAddCustom={addingCustom ? undefined : () => setAddingCustom(true)} />
     </>
   )
 }

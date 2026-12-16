@@ -12,6 +12,7 @@ const quantity = z.enum([
   'rotation',
   'mass',
   'length',
+  'area',
   'none',
 ])
 
@@ -106,7 +107,7 @@ export const runSchema = z.object({
   std: z.number().int().positive().optional(),
   /** Coded levels in the order of design.factorIds; the analysis fits to these. */
   coded: z.array(z.number()).optional(),
-  kind: z.enum(['factorial', 'center', 'axial', 'edge']).optional(),
+  kind: z.enum(['factorial', 'center', 'axial', 'edge', 'custom']).optional(),
   block: z.number().int().positive().optional(),
   /** Which stage of a sequentially grown design added this run (see design.stages), 1-based. */
   stage: z.number().int().positive().optional(),
@@ -134,6 +135,8 @@ export const seriesSettingsSchema = z.object({
 
 export const analysisSchema = z.object({
   series: z.record(z.string(), seriesSettingsSchema),
+  /** Whether custom (non-planned / pre-DOE) runs are included in model fits; false = validation check only. */
+  includeCustomRuns: z.boolean().optional(),
   /** Chosen setpoint, coded in design.factorIds order. */
   optimum: z.array(z.number()).optional(),
   /** Confirmation results: series key → one value per confirmation run. */
@@ -247,6 +250,10 @@ export const studySchema = z.object({
   units: z.enum(['metric', 'imperial']),
   /** Number of cavities in the mold. */
   cavities: z.number().int().positive(),
+  /** Total shot volume (parts + runner), cm³. Optional, for press shot-capacity check. */
+  shotVolume: z.number().positive().optional(),
+  /** Projected area of cavities + runner at parting line, cm². Optional, for clamp-tonnage check. */
+  projectedArea: z.number().positive().optional(),
   machine: machineProfileSchema.nullable(),
   /** Missing in files saved before material data existed. */
   material: materialSchema.optional(),

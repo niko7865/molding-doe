@@ -10,6 +10,7 @@ import {
   plackettBurmanDesign,
   plackettBurmanRuns,
   romanResolution,
+  toCoded,
   type BaseDesign,
   type BuiltDesign,
 } from '../stats'
@@ -146,7 +147,7 @@ export function previewDesign(study: Study, draft: DesignDraft, now = new Date()
     updatedAt: ts,
   }))
   const violations = runs
-    .map((r) => ({ order: r.order, items: checkMachineLimits(factors, r.settings, study.machine) }))
+    .map((r) => ({ order: r.order, items: checkMachineLimits(factors, r.settings, study.machine, study.projectedArea) }))
     .filter((v) => v.items.length > 0)
   const beyondRange = factors.filter((_, j) => built.runs.some((r) => Math.abs(r.coded[j]) > 1 + 1e-9)).map((f) => f.name)
   return { built, runs, violations, beyondRange }
@@ -158,6 +159,42 @@ export function applyDesign(study: Study, draft: DesignDraft, preview: DesignPre
     ...study,
     design: { ...draft, factorIds: study.factors.map((f) => f.id), createdAt: now.toISOString() },
     runs: preview.runs,
+  }
+}
+
+/** Default block number for a custom run: reuse an active custom block if present, else start a new block. */
+export function defaultCustomBlock(study: Study): number {
+  const existing = study.runs.find((r) => !r.archived && r.kind === 'custom')
+  if (existing) return existing.block ?? 1
+  return Math.max(0, ...study.runs.map((r) => r.block ?? 1)) + 1
+}
+
+/** Creates a custom (non-planned / pre-DOE) run at actual metric factor setpoints. */
+export function createCustomRun(
+  study: Study,
+  settings: Record<string, number>,
+  opts: { block?: number; wholePlot?: number; notes?: string } = {},
+  now = new Date(),
+): Run {
+  if (!study.design) throw new Error('Create a DOE design before adding custom runs.')
+  const factors = study.design.factorIds.map((id) => study.factors.find((f) => f.id === id)!)
+  const coded = factors.map((f) => toCoded(settings[f.id], f.low, f.high))
+  const order = Math.max(0, ...study.runs.map((r) => r.order)) + 1
+  const block = opts.block ?? defaultCustomBlock(study)
+  const hasHtc = factors.some((f) => f.hardToChange) || study.runs.some((r) => r.wholePlot !== undefined)
+  const wholePlot = hasHtc ? (opts.wholePlot ?? Math.max(0, ...study.runs.map((r) => r.wholePlot ?? 0)) + 1) : undefined
+  return {
+    id: newId(),
+    order,
+    coded,
+    kind: 'custom',
+    block,
+    wholePlot,
+    settings: Object.fromEntries(factors.map((f) => [f.id, settings[f.id]])),
+    results: emptyResults(study),
+    status: 'pending',
+    notes: opts.notes ?? '',
+    updatedAt: now.toISOString(),
   }
 }
 

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
-import { aliasStructure, definingRelationNames } from '../stats'
-import { applyDesign, choiceKey, defaultDraft, designChoices, designIsStale, hasResults, previewDesign, syncResults, type DesignDraft } from '../study/design'
+import type { SectionId } from '../app/sections'
+import { aliasStructure, definingRelationNames, LETTERS, newSeed } from '../stats'
+import { applyDesign, choiceKey, defaultDraft, describeDesign, designChoices, designIsStale, hasResults, previewDesign, syncResults, type DesignDraft } from '../study/design'
 import { FACTOR_PRESETS, factorFromPreset } from '../study/presets'
 import { newId, type Factor, type Response, type Study } from '../study/schema'
 import { unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
+import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { GrowthCard } from './GrowthCard'
 import { NumberField } from './NumberField'
@@ -19,10 +21,9 @@ const QUANTITIES: { value: Quantity; label: string }[] = [
   { value: 'rotation', label: 'Screw speed' },
   { value: 'mass', label: 'Mass' },
   { value: 'length', label: 'Length' },
+  { value: 'area', label: 'Area' },
   { value: 'none', label: 'No unit' },
 ]
-
-const LETTERS = 'ABCDEFGHJKLMNOP'
 
 function FactorsCard({ study, ws }: { study: Study; ws: Workspace }) {
   const [preset, setPreset] = useState('')
@@ -38,7 +39,7 @@ function FactorsCard({ study, ws }: { study: Study; ws: Workspace }) {
       {study.factors.map((f, j) => (
         <div key={f.id} className="factor-row">
           <span className="letter" aria-hidden>
-            {LETTERS[j]}
+            {LETTERS[j] ?? String(j + 1)}
           </span>
           <label className="field grow">
             <span>Name</span>
@@ -87,7 +88,7 @@ function FactorsCard({ study, ws }: { study: Study; ws: Workspace }) {
           onClick={() => {
             const f: Factor =
               preset === 'custom'
-                ? { id: newId(), name: `Factor ${LETTERS[study.factors.length]}`, quantity: 'none', low: 0, high: 1, hardToChange: false }
+                ? { id: newId(), name: `Factor ${LETTERS[study.factors.length] ?? String(study.factors.length + 1)}`, quantity: 'none', low: 0, high: 1, hardToChange: false }
                 : factorFromPreset(preset)
             setFactors([...study.factors, f])
             setPreset('')
@@ -96,7 +97,7 @@ function FactorsCard({ study, ws }: { study: Study; ws: Workspace }) {
           Add
         </button>
       </div>
-      <p className="muted small">Mark a factor hard to change (mold temperature, usually) to keep its runs together. The analysis then treats it as a split-plot factor.</p>
+      <p className="muted small">Mark a factor hard to change (mold or melt temperature, usually) to keep its runs together. The analysis then uses a REML split-plot mixed model.</p>
     </section>
   )
 }
@@ -167,16 +168,30 @@ function ResponsesCard({ study, ws }: { study: Study; ws: Workspace }) {
   )
 }
 
-function DesignCard({ study, ws }: { study: Study; ws: Workspace }) {
+function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: SectionId) => void }) {
   const k = study.factors.length
+  const dialog = useDialog()
   const choices = useMemo(() => designChoices(k), [k])
   const [draft, setDraft] = useState<DesignDraft>(() => (study.design && study.design.factorIds.length === k ? study.design : defaultDraft(k)))
   const [draftK, setDraftK] = useState(k)
+  const [created, setCreated] = useState<{ key: string; count: number; replaced: boolean } | null>(null)
   if (draftK !== k) {
     setDraftK(k)
     setDraft((d) => (choiceKey(d, k) ? d : { ...defaultDraft(k), centerPoints: d.centerPoints, replicates: d.replicates, randomize: d.randomize, seed: d.seed }))
   }
   const set = (p: Partial<DesignDraft>) => setDraft((d) => ({ ...d, ...p }))
+  const draftSignature = JSON.stringify({
+    type: draft.type,
+    generators: draft.generators,
+    pbRuns: draft.pbRuns,
+    alpha: draft.alpha,
+    centerPoints: draft.centerPoints,
+    replicates: draft.replicates,
+    blocking: draft.blocking,
+    randomize: draft.randomize,
+    seed: draft.seed,
+    factors: study.factors.map((f) => [f.id, f.low, f.high, f.hardToChange]),
+  })
 
   const invalid = study.factors.find((f) => f.low >= f.high)
   let preview: ReturnType<typeof previewDesign> | null = null
@@ -200,16 +215,27 @@ function DesignCard({ study, ws }: { study: Study; ws: Workspace }) {
     ...(draft.type === 'central-composite' ? [{ value: 'axial' as const, label: 'Factorial and axial runs in separate blocks' }] : []),
   ]
 
-  const create = () => {
+  const create = async () => {
     if (!preview) return
-    if (hasResults(study) && !confirm('This replaces the current runs, including results already entered. Save a copy of the study file first if you need them. Continue?')) return
+    if (hasResults(study)) {
+      const ok = await dialog.confirm({
+        title: 'Replace existing runs',
+        message: 'This replaces the current runs, including results already entered. Save a copy of the study file first if you need them. Continue?',
+        confirmLabel: 'Replace runs',
+        danger: true,
+      })
+      if (!ok) return
+    }
     const p = preview
+    const replaced = study.runs.length > 0
     ws.update((s) => applyDesign(s, draft, p))
+    setCreated({ key: draftSignature, count: p.runs.length, replaced })
   }
 
   return (
     <section className="card">
       <h2>Design</h2>
+      {study.design && <p className="muted small">Current design: {describeDesign(study)}.</p>}
       {k >= 2 && (
         <fieldset className="choices">
           <legend className="sr-only">Design type</legend>
@@ -257,7 +283,7 @@ function DesignCard({ study, ws }: { study: Study; ws: Workspace }) {
         {draft.randomize && (
           <>
             <span className="muted small">Seed {draft.seed}</span>
-            <button className="link" onClick={() => set({ seed: Math.floor(Math.random() * 2 ** 31) })}>
+            <button className="link" onClick={() => set({ seed: newSeed() })}>
               New random order
             </button>
           </>
@@ -292,7 +318,14 @@ function DesignCard({ study, ws }: { study: Study; ws: Workspace }) {
                 {preview.violations.slice(0, 5).map((v) => (
                   <li key={v.order}>
                     Run {v.order}:{' '}
-                    {v.items.map((i) => `${i.factorName} ${formatValue(i.value, study.factors.find((f) => f.id === i.factorId)!.quantity, study)} (limit ${formatValue(i.limit, study.factors.find((f) => f.id === i.factorId)!.quantity, study)})`).join('; ')}
+                    {v.items
+                      .map((i) => {
+                        const q = i.limitName === 'clampForce' ? 'force' : study.factors.find((f) => f.id === i.factorId)!.quantity
+                        return i.limitName === 'clampForce'
+                          ? `${i.factorName} needs clamp force ${formatValue(i.value, q, study)} (limit ${formatValue(i.limit, q, study)})`
+                          : `${i.factorName} ${formatValue(i.value, q, study)} (limit ${formatValue(i.limit, q, study)})`
+                      })
+                      .join('; ')}
                   </li>
                 ))}
               </ul>
@@ -316,9 +349,20 @@ function DesignCard({ study, ws }: { study: Study; ws: Workspace }) {
             </details>
           )}
           <div className="row">
-            <button className="btn primary" onClick={create}>
-              {study.runs.length ? 'Replace runs with this design' : 'Create runs'}
-            </button>
+            {created && created.key === draftSignature && go ? (
+              <button className="btn primary" onClick={() => go('run')}>
+                Go to run
+              </button>
+            ) : (
+              <button className="btn primary" onClick={create}>
+                {study.runs.length ? 'Replace runs with this design' : 'Create runs'}
+              </button>
+            )}
+            {created && created.key === draftSignature && (
+              <span className="small" role="status">
+                ✓ {created.replaced ? `Replaced with ${created.count} runs.` : `Created ${created.count} runs.`}
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -326,7 +370,7 @@ function DesignCard({ study, ws }: { study: Study; ws: Workspace }) {
   )
 }
 
-export function DesignPanel({ ws, study }: { ws: Workspace; study: Study }) {
+export function DesignPanel({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId) => void }) {
   return (
     <>
       {designIsStale(study) && (
@@ -336,7 +380,7 @@ export function DesignPanel({ ws, study }: { ws: Workspace; study: Study }) {
       )}
       <FactorsCard study={study} ws={ws} />
       <ResponsesCard study={study} ws={ws} />
-      <DesignCard key={study.id} study={study} ws={ws} />
+      <DesignCard key={study.id} study={study} ws={ws} go={go} />
       <GrowthCard key={`${study.id}-${study.runs.length}`} study={study} ws={ws} />
     </>
   )

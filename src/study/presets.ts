@@ -1,5 +1,4 @@
-import type { Factor, MachineProfile } from './schema'
-import { newId } from './schema'
+import { doeEnabled, newId, type Factor, type MachineProfile, type Study } from './schema'
 import type { Quantity } from './units'
 
 export interface FactorPreset {
@@ -47,11 +46,17 @@ export interface LimitViolation {
   limitName: keyof Omit<MachineProfile, 'name'>
 }
 
+/** 1 bar = 10 N/cm² = 0.01 kN/cm². */
+export function clampForceRequired(projectedAreaCm2: number, pressureBar: number): number {
+  return projectedAreaCm2 * pressureBar * 0.01
+}
+
 /** Setpoints that exceed the press's limits. Factors without a preset limit are not checked. */
 export function checkMachineLimits(
   factors: Factor[],
   settings: Record<string, number>,
   machine: MachineProfile | null,
+  projectedArea?: number,
 ): LimitViolation[] {
   if (!machine) return []
   const out: LimitViolation[] = []
@@ -61,6 +66,92 @@ export function checkMachineLimits(
     const value = settings[f.id]
     if (limitName && limit !== undefined && value !== undefined && value > limit) {
       out.push({ factorId: f.id, factorName: f.name, value, limit, limitName })
+    }
+    if (f.preset === 'hold_pressure' && projectedArea && machine.clampForce !== undefined && value !== undefined) {
+      const needed = clampForceRequired(projectedArea, value)
+      if (needed > machine.clampForce) {
+        out.push({ factorId: f.id, factorName: f.name, value: needed, limit: machine.clampForce, limitName: 'clampForce' })
+      }
+    }
+  }
+  return out
+}
+
+export type ShotVerdict = 'low' | 'ok' | 'high' | 'over'
+export type ClampVerdict = 'ok' | 'tight' | 'over'
+
+export interface PressSizingResult {
+  shot?: {
+    shotVolume: number
+    maxShotVolume: number
+    usage: number
+    verdict: ShotVerdict
+  }
+  clamp?: {
+    projectedArea: number
+    pressure: number
+    pressureSource: 'max DOE hold pressure' | 'max process window hold pressure' | 'recorded hold pressure' | 'typical 5,000 psi cavity pressure'
+    requiredForce: number
+    clampForce: number
+    usage: number
+    verdict: ClampVerdict
+  }
+}
+
+/** Nominal 5,000 psi (~345 bar) cavity pressure used when no hold pressure has been set yet. */
+const DEFAULT_CAVITY_PRESSURE_BAR = 345
+
+function peakHoldPressure(study: Study): { pressure: number; source: NonNullable<PressSizingResult['clamp']>['pressureSource'] } {
+  if (doeEnabled(study)) {
+    const holdFactors = study.factors.filter((f) => f.preset === 'hold_pressure')
+    if (holdFactors.length) {
+      const activeRuns = study.runs.filter((r) => !r.archived)
+      const vals = activeRuns.length
+        ? activeRuns.flatMap((r) => holdFactors.flatMap((f) => (r.settings[f.id] !== undefined ? [r.settings[f.id]] : [])))
+        : holdFactors.map((f) => f.high)
+      const maxDoe = Math.max(0, ...vals)
+      if (maxDoe > 0) return { pressure: maxDoe, source: 'max DOE hold pressure' }
+    }
+  }
+
+  const w = study.guide?.window
+  if (w && !w.skipped) {
+    const holds = w.rows.map((r) => r.hold).filter((v): v is number => v !== null && Number.isFinite(v) && v > 0)
+    if (holds.length) return { pressure: Math.max(...holds), source: 'max process window hold pressure' }
+  }
+
+  const recorded = Object.values(study.guide ?? {})
+    .filter((g) => g && !g.skipped)
+    .map((g) => g?.settings?.hold)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
+  if (recorded.length) return { pressure: Math.max(...recorded), source: 'recorded hold pressure' }
+
+  return { pressure: DEFAULT_CAVITY_PRESSURE_BAR, source: 'typical 5,000 psi cavity pressure' }
+}
+
+/** Checks shot volume (20–80% barrel capacity) and clamp tonnage (projected area × peak pressure) against the press. */
+export function checkPressSizing(study: Study): PressSizingResult {
+  const m = study.machine
+  if (!m) return {}
+  const out: PressSizingResult = {}
+  if (study.shotVolume && m.maxShotVolume) {
+    const usage = study.shotVolume / m.maxShotVolume
+    const verdict: ShotVerdict = usage > 1 ? 'over' : usage > 0.8 ? 'high' : usage < 0.2 ? 'low' : 'ok'
+    out.shot = { shotVolume: study.shotVolume, maxShotVolume: m.maxShotVolume, usage, verdict }
+  }
+  if (study.projectedArea && m.clampForce) {
+    const { pressure, source } = peakHoldPressure(study)
+    const requiredForce = clampForceRequired(study.projectedArea, pressure)
+    const usage = requiredForce / m.clampForce
+    const verdict: ClampVerdict = usage > 1 ? 'over' : usage >= 0.85 ? 'tight' : 'ok'
+    out.clamp = {
+      projectedArea: study.projectedArea,
+      pressure,
+      pressureSource: source,
+      requiredForce,
+      clampForce: m.clampForce,
+      usage,
+      verdict,
     }
   }
   return out

@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { downloadBlob } from '../export/download'
 import { runTable, toCsv, workbook } from '../export/tables'
 import { buildXlsx } from '../export/xlsx'
-import { aliasStructure, definingRelationNames } from '../stats'
-import { analyzeSeries, confirmStudy, decode, factorNames, goalsInUse, seriesList, type Series } from '../study/analysis'
+import { aliasStructure, definingRelationNames, LETTERS } from '../stats'
+import { analyzeSeries, confirmStudy, decode, factorNames, goalsInUse, predictSeries, seriesList, type Series } from '../study/analysis'
 import { describeDesign } from '../study/design'
 import { doeEnabled, type Study } from '../study/schema'
 import { unitLabel } from '../study/units'
@@ -14,11 +14,11 @@ import { fmt } from './chartUtils'
 import { formatValue } from './format'
 import { GuideResult } from './GuidePanel'
 import { SettingsReport } from './ProcessSettings'
+import { PressSizingChecks } from './StudyPanel'
 import { guideSummary } from './guideText'
 import { MaterialChecks } from './MaterialCard'
 import { materialRows } from './materialText'
 
-const LETTERS = 'ABCDEFGHJKLMNOP'
 const KIND_LABEL = { continuous: 'Measurement', rating: 'Rating 1–5', passfail: 'Pass/fail count' } as const
 
 function baseName(study: Study): string {
@@ -56,7 +56,7 @@ function OptimumReport({ study }: { study: Study }) {
     if (!optimum) return []
     return goalsInUse(study).map(({ series }) => {
       try {
-        return { series, p: analyzeSeries(study, series).fit.predict(optimum) }
+        return { series, p: predictSeries(analyzeSeries(study, series), optimum) }
       } catch {
         return { series, p: null }
       }
@@ -214,12 +214,15 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
             Printed {printed} · {study.units === 'metric' ? 'Metric' : 'Imperial'} units · {study.cavities} cavit{study.cavities === 1 ? 'y' : 'ies'}
           </p>
           {study.machine && (
-            <p className="small">
-              Press: {study.machine.name || 'unnamed'}
-              {study.machine.maxInjectionPressure ? ` · max injection pressure ${formatValue(study.machine.maxInjectionPressure, 'pressure', study)}` : ''}
-              {study.machine.maxInjectionSpeed ? ` · max injection speed ${formatValue(study.machine.maxInjectionSpeed, 'speed', study)}` : ''}
-              {study.machine.clampForce ? ` · clamp ${formatValue(study.machine.clampForce, 'force', study)}` : ''}
-            </p>
+            <>
+              <p className="small">
+                Press: {study.machine.name || 'unnamed'}
+                {study.machine.maxInjectionPressure ? ` · max injection pressure ${formatValue(study.machine.maxInjectionPressure, 'pressure', study)}` : ''}
+                {study.machine.maxInjectionSpeed ? ` · max injection speed ${formatValue(study.machine.maxInjectionSpeed, 'speed', study)}` : ''}
+                {study.machine.clampForce ? ` · clamp ${formatValue(study.machine.clampForce, 'force', study)}` : ''}
+              </p>
+              <PressSizingChecks study={study} />
+            </>
           )}
           {study.goal && (
             <p>
@@ -255,7 +258,7 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
                   <tbody>
                     {study.factors.map((f, j) => (
                       <tr key={f.id}>
-                        <td>{LETTERS[j]}</td>
+                        <td>{LETTERS[j] ?? String(j + 1)}</td>
                         <td>{f.name}</td>
                         <td className="num">{formatValue(f.low, f.quantity, study)}</td>
                         <td className="num">{formatValue(f.high, f.quantity, study)}</td>
@@ -295,6 +298,15 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
                 {describeDesign(study)}. {done} of {study.runs.length} runs done
                 {design ? (design.randomize ? `, run in random order (seed ${design.seed}).` : ', run in standard order.') : '.'}
               </p>
+              {(() => {
+                const customRuns = study.runs.filter((r) => !r.archived && r.kind === 'custom')
+                if (!customRuns.length) return null
+                return (
+                  <p className="small">
+                    Includes {customRuns.length} custom (non-planned) run{customRuns.length === 1 ? '' : 's'} ({study.analysis?.includeCustomRuns ? 'included in the model fit' : 'excluded from the model fit — validation check only'}).
+                  </p>
+                )
+              })()}
               {design?.type === 'fractional-factorial' && design.generators && (
                 <p className="small">
                   {design.stages?.some((s) => s.kind === 'foldover')

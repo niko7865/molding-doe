@@ -34,6 +34,23 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
           </button>
         </div>
         <p className="muted small">The demo is a finished two-cavity housing: all six studies, then a DOE grown into a response surface and confirmed.</p>
+        {!ws.study && ws.recent.length > 0 && (
+          <div className="recent-intro">
+            <p className="muted small">Recent studies in this browser:</p>
+            <ul className="list">
+              {ws.recent.slice(0, 3).map((s) => (
+                <li key={s.id}>
+                  <button className="link" onClick={() => ws.openRecent(s.id).then((ok) => ok && go('guide'))}>
+                    {s.name || 'Untitled study'}
+                  </button>
+                  <span className="muted small">
+                    {s.runs} runs · edited {new Date(s.updatedAt).toLocaleString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className="card">

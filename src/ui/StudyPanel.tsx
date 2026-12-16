@@ -3,9 +3,13 @@ import type { SectionId } from '../app/sections'
 import { syncResults } from '../study/design'
 import { FILE_EXTENSION } from '../study/file'
 import type { Conflict } from '../study/merge'
+import { checkPressSizing } from '../study/presets'
 import { doeEnabled, type MachineProfile, type Study } from '../study/schema'
+import { SETTINGS } from '../study/settings'
 import { toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
+import { useDialog } from './dialogContext'
+import { formatValue } from './format'
 import { MaterialCard } from './MaterialCard'
 import { NumberField } from './NumberField'
 import { studyTitle } from './settingsText'
@@ -47,6 +51,7 @@ function Banner({ kind, children, onClose }: { kind: 'error' | 'info'; children:
 
 function StartScreen({ ws }: { ws: Workspace }) {
   const [name, setName] = useState('')
+  const dialog = useDialog()
   return (
     <>
       <section className="card">
@@ -92,8 +97,14 @@ function StartScreen({ ws }: { ws: Workspace }) {
                 </span>
                 <button
                   className="link danger"
-                  onClick={() => {
-                    if (confirm(`Remove "${s.name}" from this browser? Saved study files are not affected.`)) ws.removeRecent(s.id)
+                  onClick={async () => {
+                    const ok = await dialog.confirm({
+                      title: 'Remove study from browser',
+                      message: `Remove "${s.name}" from this browser? Saved study files are not affected.`,
+                      confirmLabel: 'Remove',
+                      danger: true,
+                    })
+                    if (ok) ws.removeRecent(s.id)
                   }}
                 >
                   Remove
@@ -116,7 +127,23 @@ const MACHINE_FIELDS: { key: keyof Omit<MachineProfile, 'name'>; label: string; 
 ]
 
 function conflictLabel(c: Conflict, study: Study): string {
-  if (c.field === 'guide') return `Molding study: ${studyTitle(c.studyKey)}`
+  if (c.field === 'guide') {
+    const title = studyTitle(c.studyKey)
+    switch (c.part) {
+      case 'setting':
+        return `Molding study: ${title} — ${SETTINGS.find((s) => s.key === c.settingKey)?.label ?? c.settingKey}`
+      case 'rows':
+        return `Molding study: ${title} — measurements`
+      case 'notes':
+        return `Molding study: ${title} — notes`
+      case 'skipped':
+        return `Molding study: ${title} — skipped status`
+      case 'customSettings':
+        return `Molding study: ${title} — custom settings`
+      case 'options':
+        return `Molding study: ${title} — options`
+    }
+  }
   if (c.field === 'confirmation') {
     const [respId, stat] = c.seriesKey.split(':')
     const resp = study.responses.find((r) => r.id === respId)?.name ?? c.seriesKey
@@ -132,12 +159,88 @@ function conflictLabel(c: Conflict, study: Study): string {
   return `${run}, ${c.field}`
 }
 
+function guideOptionSummary(entry: Record<string, unknown>, study: Study): string {
+  const parts: string[] = []
+  if (entry.ratio !== undefined) parts.push(`ratio ${entry.ratio}`)
+  if (entry.threshold !== undefined) parts.push(`threshold ${entry.threshold}%`)
+  if (entry.xAxis !== undefined) parts.push(`x-axis ${entry.xAxis}`)
+  if (entry.fit !== undefined) parts.push(`fit ${entry.fit ? 'on' : 'off'}`)
+  if (entry.allowable !== undefined) parts.push(`allowable ${entry.allowable}%`)
+  if (entry.tolerance !== undefined) parts.push(`tolerance ${entry.tolerance}%`)
+  if (entry.temperature !== undefined) parts.push(`${entry.temperature} temp`)
+  if (entry.label !== undefined) parts.push(String(entry.label))
+  const q = (entry.quantity as Quantity | undefined) ?? 'none'
+  if (typeof entry.specLow === 'number') parts.push(`low ${formatValue(entry.specLow, q, study)}`)
+  if (typeof entry.specHigh === 'number') parts.push(`high ${formatValue(entry.specHigh, q, study)}`)
+  return parts.join(', ') || 'defaults'
+}
+
+function guideRowPreview(studyKey: string, rows: unknown[], study: Study): string {
+  const nonEmpty = rows.filter((r) => {
+    if (Array.isArray(r)) return r.some((v) => v !== null && v !== undefined)
+    if (typeof r !== 'object' || r === null) return false
+    if ('weight' in r) return r.weight !== null
+    if ('value' in r) return r.value !== null
+    if ('pressure' in r) return r.pressure !== null
+    if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
+    return false
+  })
+  const count = `${nonEmpty.length} row${nonEmpty.length === 1 ? '' : 's'}`
+  const first = nonEmpty[0]
+  if (!first) return count
+  if (studyKey === 'viscosity' && typeof first === 'object' && first !== null) {
+    const r = first as { speed: number | null; fillTime: number | null; pressure: number | null }
+    const bits = [
+      r.speed !== null ? formatValue(r.speed, 'speed', study) : null,
+      r.fillTime !== null ? `${r.fillTime} s` : null,
+      r.pressure !== null ? formatValue(r.pressure, 'pressure', study) : null,
+    ].filter(Boolean)
+    return bits.length ? `${count} (${bits.join(', ')}…)` : count
+  }
+  if (studyKey === 'gateSeal' && typeof first === 'object' && first !== null) {
+    const r = first as { time: number | null; weight: number | null }
+    return `${count} (${r.time ?? '?'} s: ${r.weight !== null ? formatValue(r.weight, 'mass', study) : '?'}…)`
+  }
+  if (studyKey === 'cooling' && typeof first === 'object' && first !== null) {
+    const r = first as { time: number | null; value: number | null }
+    return `${count} (${r.time ?? '?'} s: ${r.value ?? '?'}…)`
+  }
+  if (studyKey === 'pressureDrop' && typeof first === 'object' && first !== null) {
+    const r = first as { segment: string; pressure: number | null }
+    return `${count} (${r.segment || 'Segment'}: ${r.pressure !== null ? formatValue(r.pressure, 'pressure', study) : '?'}…)`
+  }
+  if (studyKey === 'window' && typeof first === 'object' && first !== null) {
+    const r = first as { temp: number | null; hold: number | null; outcome: string }
+    return `${count} (${r.temp !== null ? formatValue(r.temp, 'temperature', study) : '?'}, ${r.hold !== null ? formatValue(r.hold, 'pressure', study) : '?'}: ${r.outcome}…)`
+  }
+  return count
+}
+
 function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): string {
   if (c.field === 'guide') {
     const entry = c[side]
-    if (entry.skipped) return 'skipped'
-    const count = 'rows' in entry && Array.isArray(entry.rows) ? entry.rows.length : 0
-    return `${count} row${count === 1 ? '' : 's'}${entry.notes ? ', with notes' : ''}`
+    switch (c.part) {
+      case 'skipped':
+        return entry.skipped ? 'skipped' : 'not skipped'
+      case 'notes': {
+        const txt = entry.notes?.trim() ?? ''
+        return txt.length > 60 ? `${txt.slice(0, 57)}…` : txt || '(empty)'
+      }
+      case 'setting': {
+        const v = entry.settings?.[c.settingKey!]
+        if (v === undefined) return '(blank)'
+        const q = SETTINGS.find((s) => s.key === c.settingKey)?.quantity ?? 'temperature'
+        return formatValue(v, q, study)
+      }
+      case 'customSettings': {
+        const list = (entry.customSettings ?? []).filter((x) => x.value !== undefined)
+        return list.map((x) => `${x.name || 'Custom'}: ${formatValue(x.value!, x.quantity, study)}`).join(', ') || '(none)'
+      }
+      case 'options':
+        return guideOptionSummary(entry as Record<string, unknown>, study)
+      case 'rows':
+        return guideRowPreview(c.studyKey, 'rows' in entry && Array.isArray(entry.rows) ? entry.rows : [], study)
+    }
   }
   if (c.field === 'confirmation') {
     const [respId] = c.seriesKey.split(':')
@@ -151,6 +254,39 @@ function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): stri
   const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
   const unit = unitLabel(q, study.units)
   return `${Number(toDisplay(v, q, study.units).toPrecision(6))}${unit ? ' ' + unit : ''}`
+}
+
+export function PressSizingChecks({ study }: { study: Study }) {
+  const sizing = checkPressSizing(study)
+  if (!sizing.shot && !sizing.clamp) return null
+  const shotWarn = sizing.shot && sizing.shot.verdict !== 'ok'
+  const clampWarn = sizing.clamp && sizing.clamp.verdict !== 'ok'
+  return (
+    <div className="banner info" role="status">
+      <div>
+        {sizing.shot && (
+          <p className={shotWarn ? 'warn' : undefined}>
+            {sizing.shot.verdict === 'over'
+              ? `Shot volume (${formatValue(sizing.shot.shotVolume, 'volume', study)}) exceeds the press max shot volume of ${formatValue(sizing.shot.maxShotVolume, 'volume', study)} (${(sizing.shot.usage * 100).toFixed(0)}%).`
+              : sizing.shot.verdict === 'high'
+                ? `Shot volume uses ${(sizing.shot.usage * 100).toFixed(0)}% of barrel capacity (above the typical 20–80% window; watch cushion and shot-to-shot consistency).`
+                : sizing.shot.verdict === 'low'
+                  ? `Shot volume uses ${(sizing.shot.usage * 100).toFixed(0)}% of barrel capacity (below the typical 20–80% window; watch residence time and degradation).`
+                  : `Shot volume uses ${(sizing.shot.usage * 100).toFixed(0)}% of barrel capacity (within the typical 20–80% window).`}
+          </p>
+        )}
+        {sizing.clamp && (
+          <p className={clampWarn ? 'warn' : undefined}>
+            {sizing.clamp.verdict === 'over'
+              ? `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} (from ${sizing.clamp.pressureSource} ${formatValue(sizing.clamp.pressure, 'pressure', study)}) exceeds the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (${(sizing.clamp.usage * 100).toFixed(0)}%).`
+              : sizing.clamp.verdict === 'tight'
+                ? `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} uses ${(sizing.clamp.usage * 100).toFixed(0)}% of the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (from ${sizing.clamp.pressureSource}); little margin against flash.`
+                : `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} uses ${(sizing.clamp.usage * 100).toFixed(0)}% of the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (from ${sizing.clamp.pressureSource}).`}
+          </p>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId) => void }) {
@@ -205,6 +341,22 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
               ))}
             </div>
           </fieldset>
+          <NumberField
+            label="Shot volume (parts + runner)"
+            value={study.shotVolume}
+            quantity="volume"
+            units={study.units}
+            min={0}
+            onChange={(v) => set({ shotVolume: v !== undefined && v > 0 ? v : undefined })}
+          />
+          <NumberField
+            label="Projected area (cavities + runner)"
+            value={study.projectedArea}
+            quantity="area"
+            units={study.units}
+            min={0}
+            onChange={(v) => set({ projectedArea: v !== undefined && v > 0 ? v : undefined })}
+          />
         </div>
         <p className="muted small">
           Pressures show in psi, clamp force in US tons and temperatures in °F either way, as the presses show them. Metric shows part weights and
@@ -257,6 +409,7 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
               ))}
             </div>
             <p className="muted small">Leave a limit blank to skip it. The design builder warns when a run asks for more than the press can do.</p>
+            <PressSizingChecks study={study} />
           </>
         ) : (
           <p className="muted">No press set. Add one so designs are checked against its limits.</p>

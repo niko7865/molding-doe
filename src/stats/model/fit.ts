@@ -1,5 +1,5 @@
 import { fSurvival, tQuantile, tTwoSidedP } from '../distributions'
-import { crossProduct, dot, independentColumns, inverse, matVec, transpose, type Matrix } from '../linalg'
+import { choleskyInverse, crossProduct, dot, independentColumns, inverse, matVec, transpose, type Matrix } from '../linalg'
 import { termName, termValue, type Term } from './terms'
 
 export interface FitInput {
@@ -98,7 +98,8 @@ interface Ols {
 }
 
 function ols(x: Matrix, y: number[]): Ols | null {
-  const xtxInv = inverse(crossProduct(x))
+  const xtx = crossProduct(x)
+  const xtxInv = choleskyInverse(xtx) ?? inverse(xtx)
   if (!xtxInv) return null
   const beta = matVec(xtxInv, matVec(transpose(x), y))
   let sse = 0
@@ -165,7 +166,9 @@ export function fitModel(input: FitInput): Fit {
   const modelRow: AnovaRow = { source: 'Model', df: dfModel, ss: ssModel, ms: dfModel ? ssModel / dfModel : 0, ...fTest(ssModel, dfModel) }
 
   const termRows: AnovaRow[] = terms.map((t, j) => {
-    const ss = subsetSse((c) => c === lead + j) - full.sse
+    const col = lead + j
+    const ckk = full.xtxInv[col][col]
+    const ss = ckk > 0 ? (full.beta[col] * full.beta[col]) / ckk : 0
     return { source: termName(t, names), df: 1, ss, ms: ss, ...fTest(ss, 1), term: t }
   })
 

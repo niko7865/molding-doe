@@ -92,3 +92,65 @@ export function independentColumns(x: Matrix, tol = 1e-9): number[] {
   }
   return keep
 }
+
+/**
+ * Lower-triangular Cholesky factor L of a symmetric positive-definite matrix A = L·L'.
+ * Returns null if A is not positive definite to working precision.
+ */
+export function cholesky(a: Matrix): Matrix | null {
+  const n = a.length
+  if (n === 0) return []
+  const l: Matrix = Array.from({ length: n }, () => new Array(n).fill(0))
+  const scale = Math.max(1e-300, ...a.map((row, i) => Math.abs(row[i])))
+  const tol = 1e-12 * scale
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j <= i; j++) {
+      let s = a[i][j]
+      for (let k = 0; k < j; k++) s -= l[i][k] * l[j][k]
+      if (i === j) {
+        if (!(s > tol) || !Number.isFinite(s)) return null
+        l[i][j] = Math.sqrt(s)
+      } else {
+        l[i][j] = s / l[j][j]
+      }
+    }
+  }
+  return l
+}
+
+/** Log-determinant of a symmetric positive-definite matrix, or null if not SPD. */
+export function logDet(a: Matrix): number | null {
+  if (a.length === 0) return 0
+  const l = cholesky(a)
+  if (!l) return null
+  let sum = 0
+  for (let i = 0; i < l.length; i++) sum += Math.log(l[i][i])
+  return 2 * sum
+}
+
+/** Inverse of a symmetric positive-definite matrix via Cholesky factorization, or null if not SPD. */
+export function choleskyInverse(a: Matrix): Matrix | null {
+  const n = a.length
+  if (n === 0) return []
+  const l = cholesky(a)
+  if (!l) return null
+  const linv: Matrix = Array.from({ length: n }, () => new Array(n).fill(0))
+  for (let i = 0; i < n; i++) {
+    linv[i][i] = 1 / l[i][i]
+    for (let j = 0; j < i; j++) {
+      let s = 0
+      for (let k = j; k < i; k++) s -= l[i][k] * linv[k][j]
+      linv[i][j] = s / l[i][i]
+    }
+  }
+  const inv: Matrix = Array.from({ length: n }, () => new Array(n).fill(0))
+  for (let i = 0; i < n; i++) {
+    for (let j = i; j < n; j++) {
+      let s = 0
+      for (let k = j; k < n; k++) s += linv[k][i] * linv[k][j]
+      inv[i][j] = s
+      inv[j][i] = s
+    }
+  }
+  return inv
+}

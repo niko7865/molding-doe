@@ -150,7 +150,7 @@ function withStage(study: Study, kind: GrowthKind, added: Run[], spec: Partial<D
 }
 
 function violationsOf(study: Study, runs: Run[]) {
-  return runs.map((r) => ({ order: r.order, items: checkMachineLimits(study.factors, r.settings, study.machine) })).filter((v) => v.items.length > 0)
+  return runs.map((r) => ({ order: r.order, items: checkMachineLimits(study.factors, r.settings, study.machine, study.projectedArea) })).filter((v) => v.items.length > 0)
 }
 
 /** Distinct factorial corners among the runs being analyzed. */
@@ -249,7 +249,7 @@ export function previewGrowth(study: Study, opts: GrowthOptions, now = new Date(
     if (r.archived) return r
     if (covered(r.coded!)) {
       if (r.status === 'done') reused++
-      return { ...r, kind: pointKindFor(r.coded!) }
+      return { ...r, kind: r.kind === 'custom' ? 'custom' : pointKindFor(r.coded!) }
     }
     archived++
     return { ...r, archived: true }

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type PointerEvent, type ReactNode } from 'react'
 import { fmt, ticks } from './chartUtils'
 
 /** Small SVG charts for the analysis view. Colors come from the --viz-* tokens in index.css. */
@@ -29,7 +29,23 @@ interface Hover {
   text: ReactNode
 }
 
-function Frame({ height, title, children, hover, desc, legend }: { height: number; title: string; children: ReactNode; hover: Hover | null; desc?: string; legend?: [string, string] }) {
+function Frame({
+  height,
+  title,
+  children,
+  hover,
+  desc,
+  legend,
+  onBackgroundTap,
+}: {
+  height: number
+  title: string
+  children: ReactNode
+  hover: Hover | null
+  desc?: string
+  legend?: [string, string]
+  onBackgroundTap?: () => void
+}) {
   return (
     <figure className="chart">
       <figcaption>{title}</figcaption>
@@ -44,7 +60,14 @@ function Frame({ height, title, children, hover, desc, legend }: { height: numbe
         </div>
       )}
       <div className="chart-box">
-        <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={desc ?? title}>
+        <svg
+          viewBox={`0 0 ${W} ${height}`}
+          role="img"
+          aria-label={desc ?? title}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) onBackgroundTap?.()
+          }}
+        >
           {children}
         </svg>
         {hover && (
@@ -132,15 +155,24 @@ export function ParetoChart({
   const t = ticks(0, max, 4)
   const y0 = top + sorted.length * row
   return (
-    <Frame title={title} height={height} hover={hover}>
+    <Frame title={title} height={height} hover={hover} onBackgroundTap={() => setHover(null)}>
       {t.map((v) => (
         <line key={v} x1={x(v)} x2={x(v)} y1={top} y2={y0} className="grid" />
       ))}
       <XAxis x={x} ticks={t} y0={y0} label={valueLabel} height={height} />
       {sorted.map((it, i) => {
         const y = top + i * row
+        const show = () => setHover({ x: x(it.value), y: y + row / 2, text: <>{it.label}: {it.detail ?? fmt(it.value)}</> })
         return (
-          <g key={it.label} onMouseEnter={() => setHover({ x: x(it.value), y: y + row / 2, text: <>{it.label}: {it.detail ?? fmt(it.value)}</> })} onMouseLeave={() => setHover(null)}>
+          <g
+            key={it.label}
+            onPointerEnter={show}
+            onPointerLeave={() => setHover(null)}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              show()
+            }}
+          >
             <rect x={left} y={y} width={W - PAD.right - left} height={row} fill="transparent" />
             <text x={left - 6} y={y + row / 2} dy="0.32em" textAnchor="end" className="tick-label">
               {it.label}
@@ -149,16 +181,20 @@ export function ParetoChart({
           </g>
         )
       })}
-      {reference !== undefined && (
-        <g>
-          <line x1={x(reference)} x2={x(reference)} y1={top - 4} y2={y0} className="ref" />
-          {referenceLabel && (
-            <text x={x(reference) + 4} y={top - 6} className="ref-label">
-              {referenceLabel}
-            </text>
-          )}
-        </g>
-      )}
+      {reference !== undefined && (() => {
+        const rx = x(reference)
+        const flip = rx > W - PAD.right - 110
+        return (
+          <g>
+            <line x1={rx} x2={rx} y1={top - 4} y2={y0} className="ref" />
+            {referenceLabel && (
+              <text x={flip ? rx - 4 : rx + 4} y={top - 6} textAnchor={flip ? 'end' : 'start'} className="ref-label">
+                {referenceLabel}
+              </text>
+            )}
+          </g>
+        )
+      })()}
     </Frame>
   )
 }
@@ -226,7 +262,7 @@ export function ScatterChart({
   const clampY = (v: number) => Math.max(PAD.top, Math.min(height - PAD.bottom, v))
   const ordered = connect ? [...points].sort((a, b) => a.x - b.x) : []
   return (
-    <Frame title={title} height={height} hover={hover} legend={legend}>
+    <Frame title={title} height={height} hover={hover} legend={legend} onBackgroundTap={() => setHover(null)}>
       {band && (
         <rect
           x={PAD.left}
@@ -238,14 +274,18 @@ export function ScatterChart({
       )}
       <YAxis y={y} ticks={yt} x0={PAD.left} x1={W - PAD.right} label={yLabel} />
       <XAxis x={x} ticks={xt} y0={height - PAD.bottom} label={xLabel} height={height} />
-      {vline && (
-        <g>
-          <line x1={x(vline.x)} x2={x(vline.x)} y1={PAD.top} y2={height - PAD.bottom} className="ref" />
-          <text x={x(vline.x) + 4} y={PAD.top + 10} className="ref-label">
-            {vline.label}
-          </text>
-        </g>
-      )}
+      {vline && (() => {
+        const vx = x(vline.x)
+        const flip = vx > W - PAD.right - 100
+        return (
+          <g>
+            <line x1={vx} x2={vx} y1={PAD.top} y2={height - PAD.bottom} className="ref" />
+            <text x={flip ? vx - 4 : vx + 4} y={PAD.top + 10} textAnchor={flip ? 'end' : 'start'} className="ref-label">
+              {vline.label}
+            </text>
+          </g>
+        )
+      })()}
       {box && (
         <g>
           <rect x={x(box.x[0])} y={y(box.y[1])} width={x(box.x[1]) - x(box.x[0])} height={y(box.y[0]) - y(box.y[1])} className="box" />
@@ -258,17 +298,33 @@ export function ScatterChart({
       {curve && curve.length > 1 && <polyline points={curve.map((p) => `${x(p.x)},${clampY(y(p.y))}`).join(' ')} className="line s1" />}
       {zeroLine && <line x1={PAD.left} x2={W - PAD.right} y1={y(0)} y2={y(0)} className="ref" />}
       {line && <line x1={x(line[0].x)} x2={x(line[1].x)} y1={clampY(y(line[0].y))} y2={clampY(y(line[1].y))} className="fit-line" />}
-      {points.map((p, i) => (
-        <g key={i} onMouseEnter={() => setHover({ x: x(p.x), y: y(p.y), text: tooltip ? tooltip(p) : <>{p.label ? `${p.label}: ` : ''}{fmt(p.y)} at {fmt(p.x)}</> })} onMouseLeave={() => setHover(null)}>
-          <circle cx={x(p.x)} cy={y(p.y)} r={10} fill="transparent" />
-          <circle cx={x(p.x)} cy={y(p.y)} r={p.highlight ? 5 : 4} className={p.group2 ? 'dot g2' : p.highlight ? 'dot' : 'dot muted-dot'} />
-          {labelHighlighted && p.highlight && p.label && (
-            <text x={x(p.x) - 7} y={y(p.y)} dy="0.32em" textAnchor="end" className="point-label">
-              {p.label}
-            </text>
-          )}
-        </g>
-      ))}
+      {points.map((p, i) => {
+        const show = () =>
+          setHover({
+            x: x(p.x),
+            y: y(p.y),
+            text: tooltip ? tooltip(p) : <>{p.label ? `${p.label}: ` : ''}{fmt(p.y)} at {fmt(p.x)}</>,
+          })
+        return (
+          <g
+            key={i}
+            onPointerEnter={show}
+            onPointerLeave={() => setHover(null)}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              show()
+            }}
+          >
+            <circle cx={x(p.x)} cy={y(p.y)} r={10} fill="transparent" />
+            <circle cx={x(p.x)} cy={y(p.y)} r={p.highlight ? 5 : 4} className={p.group2 ? 'dot g2' : p.highlight ? 'dot' : 'dot muted-dot'} />
+            {labelHighlighted && p.highlight && p.label && (
+              <text x={x(p.x) - 7} y={y(p.y)} dy="0.32em" textAnchor="end" className="point-label">
+                {p.label}
+              </text>
+            )}
+          </g>
+        )
+      })}
     </Frame>
   )
 }
@@ -307,7 +363,14 @@ export function LinePanels({ title, panels, yLabel }: { title: string; panels: L
         </div>
       )}
       <div className="chart-box">
-        <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={title}>
+        <svg
+          viewBox={`0 0 ${W} ${height}`}
+          role="img"
+          aria-label={title}
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) setHover(null)
+          }}
+        >
           <YAxis y={y} ticks={yt} x0={PAD.left} x1={W - PAD.right} label={yLabel} />
           {panels.map((p, pi) => {
             const x0 = PAD.left + pi * (inner + gap)
@@ -327,12 +390,23 @@ export function LinePanels({ title, panels, yLabel }: { title: string; panels: L
                 {p.series.map((s, si) => (
                   <g key={s.name}>
                     <polyline points={p.xs.map((xv, i) => `${x(xv)},${y(s.ys[i])}`).join(' ')} className={`line s${si + 1}`} />
-                    {[0, ...(p.xs.length > 2 ? [Math.floor(p.xs.length / 2)] : []), p.xs.length - 1].map((i) => (
-                      <g key={i} onMouseEnter={() => setHover({ x: x(p.xs[i]), y: y(s.ys[i]), text: <>{p.title}{p.series.length > 1 ? `, ${s.name}` : ''}: {fmt(s.ys[i])}</> })} onMouseLeave={() => setHover(null)}>
-                        <circle cx={x(p.xs[i])} cy={y(s.ys[i])} r={10} fill="transparent" />
-                        <circle cx={x(p.xs[i])} cy={y(s.ys[i])} r={4} className={`marker s${si + 1}`} />
-                      </g>
-                    ))}
+                    {[0, ...(p.xs.length > 2 ? [Math.floor(p.xs.length / 2)] : []), p.xs.length - 1].map((i) => {
+                      const show = () => setHover({ x: x(p.xs[i]), y: y(s.ys[i]), text: <>{p.title}{p.series.length > 1 ? `, ${s.name}` : ''}: {fmt(s.ys[i])}</> })
+                      return (
+                        <g
+                          key={i}
+                          onPointerEnter={show}
+                          onPointerLeave={() => setHover(null)}
+                          onPointerDown={(e) => {
+                            e.stopPropagation()
+                            show()
+                          }}
+                        >
+                          <circle cx={x(p.xs[i])} cy={y(s.ys[i])} r={10} fill="transparent" />
+                          <circle cx={x(p.xs[i])} cy={y(s.ys[i])} r={4} className={`marker s${si + 1}`} />
+                        </g>
+                      )
+                    })}
                   </g>
                 ))}
               </g>
@@ -381,37 +455,98 @@ export function ContourChart({
   const [hover, setHover] = useState<Hover | null>(null)
   const size = 300
   const height = size + PAD.top + PAD.bottom
-  const n = 30
   const x = scale(xRange[0], xRange[1], PAD.left, PAD.left + size)
   const y = scale(yRange[0], yRange[1], PAD.top + size, PAD.top)
-  const cells: { a: number; b: number; v: number }[] = []
-  for (let i = 0; i < n; i++)
-    for (let j = 0; j < n; j++) {
+
+  const { lo, hi, imgUrl, fallbackCells } = useMemo(() => {
+    const n = 60
+    const vals: number[] = []
+    for (let i = 0; i < n; i++) {
       const a = xRange[0] + ((i + 0.5) / n) * (xRange[1] - xRange[0])
-      const b = yRange[0] + ((j + 0.5) / n) * (yRange[1] - yRange[0])
-      cells.push({ a, b, v: predict(a, b) })
+      for (let j = 0; j < n; j++) {
+        const b = yRange[0] + ((j + 0.5) / n) * (yRange[1] - yRange[0])
+        vals.push(predict(a, b))
+      }
     }
-  const lo = Math.min(...cells.map((c) => c.v))
-  const hi = Math.max(...cells.map((c) => c.v))
-  const t = (v: number) => (hi === lo ? 0.5 : (v - lo) / (hi - lo))
-  const cw = size / n
+    const minV = Math.min(...vals)
+    const maxV = Math.max(...vals)
+    const tVal = (v: number) => (maxV === minV ? 0.5 : (v - minV) / (maxV - minV))
+
+    let url: string | null = null
+    if (typeof document !== 'undefined') {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = n
+        canvas.height = n
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          for (let i = 0; i < n; i++) {
+            for (let j = 0; j < n; j++) {
+              ctx.fillStyle = rampColor(tVal(vals[i * n + j]))
+              ctx.fillRect(i, n - 1 - j, 1, 1)
+            }
+          }
+          url = canvas.toDataURL()
+        }
+      } catch {
+        url = null
+      }
+    }
+
+    const fb: { a: number; b: number; color: string }[] = []
+    if (!url) {
+      const fn = 12
+      for (let i = 0; i < fn; i++) {
+        const a = xRange[0] + ((i + 0.5) / fn) * (xRange[1] - xRange[0])
+        for (let j = 0; j < fn; j++) {
+          const b = yRange[0] + ((j + 0.5) / fn) * (yRange[1] - yRange[0])
+          fb.push({ a, b, color: rampColor(tVal(predict(a, b))) })
+        }
+      }
+    }
+    return { lo: minV, hi: maxV, imgUrl: url, fallbackCells: fb }
+  }, [predict, xRange, yRange])
+
+  const inspect = (e: PointerEvent<SVGRectElement>) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    if (!(box.width > 0 && box.height > 0)) return
+    const u = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
+    const v = Math.min(1, Math.max(0, 1 - (e.clientY - box.top) / box.height))
+    const a = xRange[0] + u * (xRange[1] - xRange[0])
+    const b = yRange[0] + v * (yRange[1] - yRange[0])
+    setHover({
+      x: PAD.left + u * size,
+      y: PAD.top + (1 - v) * size,
+      text: <>{fmt(predict(a, b))} at {format(a, 'x')}, {format(b, 'y')}</>,
+    })
+  }
+
+  const fbCw = size / 12
   const xt = ticks(xRange[0], xRange[1], 4)
   const yt = ticks(yRange[0], yRange[1], 4)
   const legendX = PAD.left + size + 24
   return (
-    <Frame title={title} height={height} hover={hover} desc={`${title}: predicted values from ${fmt(lo)} to ${fmt(hi)}`}>
-      {cells.map((c, i) => (
-        <rect
-          key={i}
-          x={x(c.a) - cw / 2}
-          y={y(c.b) - cw / 2}
-          width={cw + 0.5}
-          height={cw + 0.5}
-          fill={rampColor(t(c.v))}
-          onMouseEnter={() => setHover({ x: x(c.a), y: y(c.b), text: <>{fmt(c.v)} at {format(c.a, 'x')}, {format(c.b, 'y')}</> })}
-          onMouseLeave={() => setHover(null)}
-        />
-      ))}
+    <Frame title={title} height={height} hover={hover} desc={`${title}: predicted values from ${fmt(lo)} to ${fmt(hi)}`} onBackgroundTap={() => setHover(null)}>
+      {imgUrl ? (
+        <image x={PAD.left} y={PAD.top} width={size} height={size} href={imgUrl} preserveAspectRatio="none" />
+      ) : (
+        fallbackCells.map((c, i) => (
+          <rect key={i} x={x(c.a) - fbCw / 2} y={y(c.b) - fbCw / 2} width={fbCw + 0.5} height={fbCw + 0.5} fill={c.color} pointerEvents="none" />
+        ))
+      )}
+      <rect
+        x={PAD.left}
+        y={PAD.top}
+        width={size}
+        height={size}
+        fill="transparent"
+        onPointerMove={inspect}
+        onPointerDown={(e) => {
+          e.stopPropagation()
+          inspect(e)
+        }}
+        onPointerLeave={() => setHover(null)}
+      />
       {points.map(([a, b], i) => (
         <circle key={i} cx={x(a)} cy={y(b)} r={3.5} className="design-pt" pointerEvents="none" />
       ))}
