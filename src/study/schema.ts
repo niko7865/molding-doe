@@ -95,6 +95,12 @@ export const responseSchema = z.object({
   shots: z.number().int().positive().optional(),
   /** Measured once per cavity, or once per shot (e.g. cycle time). */
   perCavity: z.boolean(),
+  /** Optional lower spec limit (stored metric) for capability, sample size, and process tolerances. */
+  specLow: z.number().optional(),
+  /** Optional upper spec limit (stored metric) for capability, sample size, and process tolerances. */
+  specHigh: z.number().optional(),
+  /** Optional nominal target (stored metric). */
+  target: z.number().optional(),
 })
 
 export const runSchema = z.object({
@@ -309,6 +315,8 @@ export const studySchema = z.object({
   material: materialSchema.optional(),
   factors: z.array(factorSchema),
   responses: z.array(responseSchema),
+  /** Optional baseline measurements (e.g. 30 shots at starting process) keyed by response id, stored metric. */
+  baseline: z.record(z.string(), z.array(z.number())).optional(),
   /** Set once runs are generated. */
   design: designSpecSchema.optional(),
   analysis: analysisSchema.optional(),

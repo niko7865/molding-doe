@@ -150,10 +150,17 @@ export function demoStudy(now = new Date()): Study {
     doe: true,
     factors,
     responses: [
-      { id: 'weight', name: 'Part weight', kind: 'continuous', quantity: 'mass', perCavity: true },
-      { id: 'dimension', name: 'Boss height', kind: 'continuous', quantity: 'length', perCavity: true },
+      { id: 'weight', name: 'Part weight', kind: 'continuous', quantity: 'mass', perCavity: true, specLow: 37.8, target: 38.1, specHigh: 38.4 },
+      { id: 'dimension', name: 'Boss height', kind: 'continuous', quantity: 'length', perCavity: true, specLow: 52.4, target: 52.45, specHigh: 52.5 },
       { id: 'flash', name: 'Flash', kind: 'rating', quantity: 'none', perCavity: false },
     ],
+    baseline: {
+      dimension: [
+        52.448, 52.452, 52.445, 52.456, 52.451, 52.443, 52.454, 52.449, 52.447, 52.458,
+        52.45, 52.444, 52.453, 52.446, 52.455, 52.452, 52.448, 52.459, 52.442, 52.451,
+        52.449, 52.454, 52.446, 52.453, 52.45, 52.447, 52.455, 52.448, 52.452, 52.449,
+      ],
+    },
   }
   s.guide = DEMO_GUIDE
   // Stage 1: a half-fraction screening design with center points.

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import type { SectionId } from '../app/sections'
-import { aliasStructure, definingRelationNames, LETTERS, newSeed } from '../stats'
+import { aliasStructure, baselineCapability, DEFAULT_ALPHA, definingRelationNames, factorialPower, LETTERS, newSeed, requiredRuns } from '../stats'
 import { applyDesign, choiceKey, defaultDraft, describeDesign, designChoices, designIsStale, hasResults, previewDesign, syncResults, type DesignDraft } from '../study/design'
 import { FACTOR_PRESETS, factorFromPreset } from '../study/presets'
 import { newId, type Factor, type Response, type Study } from '../study/schema'
-import { unitLabel, type Quantity } from '../study/units'
+import { deltaToDisplay, fromDisplay, toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
+import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { GrowthCard } from './GrowthCard'
@@ -110,48 +111,57 @@ function ResponsesCard({ study, ws }: { study: Study; ws: Workspace }) {
       <h2>Responses</h2>
       <p className="muted small">What you will measure on each run. Per-cavity responses are analyzed as the cavity mean and the spread across cavities.</p>
       {study.responses.map((r) => (
-        <div key={r.id} className="factor-row">
-          <label className="field grow">
-            <span>Name</span>
-            <input value={r.name} onChange={(e) => patch(r.id, { name: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Kind</span>
-            <select
-              value={r.kind}
-              onChange={(e) => {
-                const kind = e.target.value as Response['kind']
-                patch(r.id, { kind, quantity: kind === 'continuous' ? r.quantity : 'none', shots: kind === 'passfail' ? (r.shots ?? 10) : undefined })
-              }}
-            >
-              <option value="continuous">Measurement</option>
-              <option value="rating">Defect rating 1–5</option>
-              <option value="passfail">Defective count</option>
-            </select>
-          </label>
-          {r.kind === 'continuous' && (
+        <div key={r.id}>
+          <div className="factor-row">
+            <label className="field grow">
+              <span>Name</span>
+              <input value={r.name} onChange={(e) => patch(r.id, { name: e.target.value })} />
+            </label>
             <label className="field">
-              <span>Unit</span>
-              <select value={r.quantity} onChange={(e) => patch(r.id, { quantity: e.target.value as Quantity })}>
-                {QUANTITIES.map((q) => (
-                  <option key={q.value} value={q.value}>
-                    {q.label}
-                    {q.value !== 'none' ? ` (${unitLabel(q.value, study.units)})` : ''}
-                  </option>
-                ))}
+              <span>Kind</span>
+              <select
+                value={r.kind}
+                onChange={(e) => {
+                  const kind = e.target.value as Response['kind']
+                  patch(r.id, { kind, quantity: kind === 'continuous' ? r.quantity : 'none', shots: kind === 'passfail' ? (r.shots ?? 10) : undefined })
+                }}
+              >
+                <option value="continuous">Measurement</option>
+                <option value="rating">Defect rating 1–5</option>
+                <option value="passfail">Defective count</option>
               </select>
             </label>
+            {r.kind === 'continuous' && (
+              <label className="field">
+                <span>Unit</span>
+                <select value={r.quantity} onChange={(e) => patch(r.id, { quantity: e.target.value as Quantity })}>
+                  {QUANTITIES.map((q) => (
+                    <option key={q.value} value={q.value}>
+                      {q.label}
+                      {q.value !== 'none' ? ` (${unitLabel(q.value, study.units)})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {r.kind === 'passfail' && (
+              <NumberField label="Shots inspected" value={r.shots} quantity="none" units="metric" min={1} integer onChange={(v) => v && v >= 1 && patch(r.id, { shots: Math.round(v) })} />
+            )}
+            <label className="check">
+              <input type="checkbox" checked={r.perCavity} disabled={study.cavities === 1} onChange={(e) => patch(r.id, { perCavity: e.target.checked })} />
+              Per cavity
+            </label>
+            <button className="link danger" onClick={() => setResponses(study.responses.filter((x) => x.id !== r.id))}>
+              Remove
+            </button>
+          </div>
+          {r.kind === 'continuous' && (
+            <div className="row" style={{ marginBottom: '0.75rem' }}>
+              <NumberField label="Spec low (optional)" value={r.specLow} quantity={r.quantity} units={study.units} onChange={(v) => patch(r.id, { specLow: v })} />
+              <NumberField label="Target (optional)" value={r.target} quantity={r.quantity} units={study.units} onChange={(v) => patch(r.id, { target: v })} />
+              <NumberField label="Spec high (optional)" value={r.specHigh} quantity={r.quantity} units={study.units} onChange={(v) => patch(r.id, { specHigh: v })} />
+            </div>
           )}
-          {r.kind === 'passfail' && (
-            <NumberField label="Shots inspected" value={r.shots} quantity="none" units="metric" min={1} integer onChange={(v) => v && v >= 1 && patch(r.id, { shots: Math.round(v) })} />
-          )}
-          <label className="check">
-            <input type="checkbox" checked={r.perCavity} disabled={study.cavities === 1} onChange={(e) => patch(r.id, { perCavity: e.target.checked })} />
-            Per cavity
-          </label>
-          <button className="link danger" onClick={() => setResponses(study.responses.filter((x) => x.id !== r.id))}>
-            Remove
-          </button>
         </div>
       ))}
       <div className="row">
@@ -395,7 +405,219 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
           </div>
         </div>
       )}
+      {preview && (
+        <SampleSizeSection
+          study={study}
+          ws={ws}
+          baseRuns={choices.find((c) => c.key === choiceKey(draft, k))?.runs ?? preview.runs.length}
+          replicates={draft.replicates}
+        />
+      )}
     </section>
+  )
+}
+
+function SampleSizeSection({ study, ws, baseRuns, replicates }: { study: Study; ws: Workspace; baseRuns: number; replicates: number }) {
+  const continuous = study.responses.filter((r) => r.kind === 'continuous')
+  const defaultResp = continuous.find((r) => r.specLow !== undefined && r.specHigh !== undefined) ?? continuous[0]
+  const [respId, setRespId] = useState<string>(() => defaultResp?.id ?? '')
+  const resp = continuous.find((r) => r.id === respId) ?? defaultResp
+  const [alpha, setAlpha] = useState<number>(DEFAULT_ALPHA)
+  const [tolOverride, setTolOverride] = useState<number | undefined>(undefined)
+  const [deltaOverride, setDeltaOverride] = useState<number | undefined>(undefined)
+  const [sdOverride, setSdOverride] = useState<number | undefined>(undefined)
+  const [baselineText, setBaselineText] = useState<Record<string, string>>({})
+
+  if (!resp) return null
+
+  const unit = unitLabel(resp.quantity, study.units)
+  const specLowDisp = resp.specLow !== undefined ? toDisplay(resp.specLow, resp.quantity, study.units) : undefined
+  const specHighDisp = resp.specHigh !== undefined ? toDisplay(resp.specHigh, resp.quantity, study.units) : undefined
+  const defaultTol = resp.specLow !== undefined && resp.specHigh !== undefined && resp.specHigh > resp.specLow ? deltaToDisplay(resp.specHigh - resp.specLow, resp.quantity, study.units) : undefined
+  const tolerance = tolOverride ?? defaultTol
+  const delta = deltaOverride ?? (tolerance !== undefined && tolerance > 0 ? tolerance * 0.2 : undefined)
+
+  const savedBaseline = study.baseline?.[resp.id]
+  const baselineDisplay = savedBaseline ? savedBaseline.map((v) => toDisplay(v, resp.quantity, study.units)) : []
+  const cap = baselineCapability(baselineDisplay, { low: specLowDisp, high: specHighDisp })
+  const sd = sdOverride ?? cap?.sd
+  const d = delta !== undefined && sd !== undefined && sd > 0 ? delta / sd : 0
+
+  const currentRuns = baseRuns * replicates
+  const currentPower = d > 0 ? factorialPower(currentRuns, d, alpha) : null
+  const hasHtc = study.factors.some((f) => f.hardToChange)
+
+  const rawText = baselineText[resp.id] ?? (baselineDisplay.length ? baselineDisplay.map((v) => Number(v.toPrecision(6))).join(', ') : '')
+
+  const onBaselineChange = (text: string) => {
+    setBaselineText((prev) => ({ ...prev, [resp.id]: text }))
+    const parsed = text
+      .split(/[\s,;]+/)
+      .map((s) => Number(s.trim()))
+      .filter((v) => Number.isFinite(v))
+    const metric = parsed.map((v) => fromDisplay(v, resp.quantity, study.units))
+    ws.update((s) => ({
+      ...s,
+      baseline: metric.length ? { ...(s.baseline ?? {}), [resp.id]: metric } : Object.fromEntries(Object.entries(s.baseline ?? {}).filter(([k]) => k !== resp.id)),
+    }))
+  }
+
+  return (
+    <details className="field" open={cap !== null}>
+      <summary>
+        <strong>Sample size and power</strong>
+        {currentPower !== null && <span className="muted small"> · current plan {(currentPower * 100).toFixed(0)}% power (α = {alpha})</span>}
+      </summary>
+      <p className="muted small">Counts true replicates only; shots within a run are repetitions and do not add to the replicate count (Johnson p213–214).</p>
+      <div className="grid">
+        <label className="field">
+          <span>Response</span>
+          <select
+            value={resp.id}
+            onChange={(e) => {
+              setRespId(e.target.value)
+              setTolOverride(undefined)
+              setDeltaOverride(undefined)
+              setSdOverride(undefined)
+            }}
+          >
+            {continuous.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <NumberField
+          label={`Tolerance width${unit ? ` (${unit})` : ''}`}
+          value={tolerance}
+          quantity="none"
+          units="metric"
+          min={0}
+          onChange={(v) => setTolOverride(v)}
+        />
+        <NumberField
+          label={`Difference to detect${unit ? ` (${unit})` : ''}`}
+          value={delta}
+          quantity="none"
+          units="metric"
+          min={0}
+          onChange={(v) => setDeltaOverride(v)}
+        />
+        <NumberField
+          label={`Standard deviation${unit ? ` (${unit})` : ''}`}
+          value={sd !== undefined ? Number(sd.toPrecision(5)) : undefined}
+          quantity="none"
+          units="metric"
+          min={0}
+          onChange={(v) => setSdOverride(v)}
+        />
+        <fieldset className="field">
+          <legend>Alpha (α)</legend>
+          <div className="segmented">
+            {[0.1, 0.05].map((a) => (
+              <button key={a} type="button" className={alpha === a ? 'active' : ''} aria-pressed={alpha === a} onClick={() => setAlpha(a)}>
+                {a.toFixed(2)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+      {d > 0 ? (
+        <>
+          <p className="small">
+            Standardized difference d = Δ ÷ SD = <strong>{d.toFixed(2)}</strong> at α = {alpha.toFixed(2)}. Current plan ({baseRuns} base runs × {replicates} replicate{replicates === 1 ? '' : 's'} = {currentRuns} runs):{' '}
+            <strong>{((currentPower ?? 0) * 100).toFixed(0)}% power</strong>.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Target power</th>
+                  <th className="num">Total true replicates</th>
+                  <th>For this design ({baseRuns} base runs)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[0.7, 0.8, 0.9].map((target) => {
+                  const needed = requiredRuns(d, target, alpha)
+                  const repsNeeded = needed !== null ? Math.ceil(needed / Math.max(1, baseRuns)) : null
+                  return (
+                    <tr key={target}>
+                      <td>{(target * 100).toFixed(0)}%</td>
+                      <td className="num">{needed ?? '>4000'}</td>
+                      <td>{repsNeeded !== null ? `${baseRuns} base runs × ${repsNeeded} replicate${repsNeeded === 1 ? '' : 's'} = ${baseRuns * repsNeeded} runs` : '–'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {hasHtc && (
+            <p className="warn small">
+              Assumes a completely randomized design; hard-to-change (whole-plot) factors have lower power governed by whole-plot count and whole-plot variance (σ²_w).
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="muted small">Enter spec limits (or a tolerance width) and a standard deviation to calculate required replicates and power.</p>
+      )}
+
+      <details style={{ marginTop: '0.75rem' }}>
+        <summary>30-piece baseline helper{cap ? ` (n = ${cap.n}, SD = ${fmt(cap.sd)}${cap.cpk !== null ? `, Cpk = ${cap.cpk.toFixed(2)}` : ''})` : ''}</summary>
+        <p className="muted small">Paste or type consecutive baseline measurements ({unit || 'values'}) separated by spaces, commas, or new lines.</p>
+        <textarea rows={3} value={rawText} onChange={(e) => onBaselineChange(e.target.value)} placeholder="e.g. 52.44, 52.45, 52.46, …" />
+        {cap && (
+          <div className="row" style={{ marginTop: '0.5rem' }}>
+            <dl className="stats" style={{ margin: 0 }}>
+              <div>
+                <dt>n</dt>
+                <dd>{cap.n}</dd>
+              </div>
+              <div>
+                <dt>Mean</dt>
+                <dd>{fmt(cap.mean)}</dd>
+              </div>
+              <div>
+                <dt>SD</dt>
+                <dd>{fmt(cap.sd)}</dd>
+              </div>
+              <div>
+                <dt>Within SD (MR)</dt>
+                <dd>{cap.withinSd !== null ? fmt(cap.withinSd) : '–'}</dd>
+              </div>
+              {cap.cp !== null && (
+                <div>
+                  <dt>Cp</dt>
+                  <dd>{cap.cp.toFixed(2)}</dd>
+                </div>
+              )}
+              {cap.cpk !== null && (
+                <div>
+                  <dt>Cpk</dt>
+                  <dd>{cap.cpk.toFixed(2)}</dd>
+                </div>
+              )}
+              {cap.pp !== null && (
+                <div>
+                  <dt>Pp</dt>
+                  <dd>{cap.pp.toFixed(2)}</dd>
+                </div>
+              )}
+              {cap.ppk !== null && (
+                <div>
+                  <dt>Ppk</dt>
+                  <dd>{cap.ppk.toFixed(2)}</dd>
+                </div>
+              )}
+            </dl>
+            <button type="button" className="btn" onClick={() => setSdOverride(cap.sd)}>
+              Use baseline SD
+            </button>
+          </div>
+        )}
+      </details>
+    </details>
   )
 }
 
