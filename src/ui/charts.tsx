@@ -584,6 +584,11 @@ export function ContourChart({
   )
 }
 
+/** Anchors a label toward the middle of the chart so it doesn't run past the edge. */
+function labelAnchor(x: number): 'start' | 'middle' | 'end' {
+  return x < W * 0.3 ? 'start' : x > W * 0.7 ? 'end' : 'middle'
+}
+
 /** Wireframe 3D surface with a rotation control. */
 export function SurfaceChart({ title, predict, xRange, yRange, xLabel, yLabel }: { title: string; predict: (a: number, b: number) => number; xRange: [number, number]; yRange: [number, number]; xLabel: string; yLabel: string }) {
   const [angle, setAngle] = useState(35)
@@ -596,14 +601,21 @@ export function SurfaceChart({ title, predict, xRange, yRange, xLabel, yLabel }:
   const flat = grid.flat()
   const lo = Math.min(...flat)
   const hi = Math.max(...flat)
-  const height = 320
   const rad = (angle * Math.PI) / 180
+  // Sized so the surface and axis labels stay inside the box at every angle: the labels sit at
+  // radius 1.6 in the base plane, the surface corners at √2, and heights span ±1 (base at −1.05).
+  // A fixed box keeps the page from changing length (and scrolling) while the plot rotates.
+  const scale = 130
   const elev = 0.5
+  const zScale = 65
+  const reach = 1.6
+  const top = 24 + Math.SQRT2 * scale * elev + zScale
+  const height = Math.ceil(top + reach * scale * elev + 1.05 * zScale + 20)
   // Unit cube coordinates in [-1, 1], rotated about the vertical axis, then tilted.
   const project = (u: number, v: number, w: number): [number, number] => {
     const xr = u * Math.cos(rad) - v * Math.sin(rad)
     const yr = u * Math.sin(rad) + v * Math.cos(rad)
-    return [W / 2 + xr * 150, height / 2 + 30 + yr * 150 * elev - w * 70]
+    return [W / 2 + xr * scale, top + yr * scale * elev - w * zScale]
   }
   const zn = (z: number) => (hi === lo ? 0 : ((z - lo) / (hi - lo)) * 2 - 1)
   const u = (i: number) => (i / n) * 2 - 1
@@ -619,15 +631,15 @@ export function SurfaceChart({ title, predict, xRange, yRange, xLabel, yLabel }:
     <figure className="chart">
       <figcaption>{title}</figcaption>
       <div className="chart-box">
-        <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`${title}: values from ${fmt(lo)} to ${fmt(hi)}`}>
+        <svg className="surface-svg" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`${title}: values from ${fmt(lo)} to ${fmt(hi)}`}>
           <polygon points={base.map((p) => p.join(',')).join(' ')} className="surface-base" />
           {lines.map((pts, i) => (
             <polyline key={i} points={pts} className="surface-line" />
           ))}
-          <text x={xEnd[0]} y={xEnd[1]} className="axis-label" textAnchor="middle">
+          <text x={xEnd[0]} y={xEnd[1]} className="axis-label" textAnchor={labelAnchor(xEnd[0])}>
             {xLabel}
           </text>
-          <text x={yEnd[0]} y={yEnd[1]} className="axis-label" textAnchor="middle">
+          <text x={yEnd[0]} y={yEnd[1]} className="axis-label" textAnchor={labelAnchor(yEnd[0])}>
             {yLabel}
           </text>
           <text x={8} y={16} className="tick-label">

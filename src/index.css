@@ -172,6 +172,7 @@ details summary { cursor: pointer; min-height: 32px; }
 .chart { margin: 0; display: grid; gap: 4px; min-width: 0; max-width: 720px; }
 .chart figcaption { font-weight: 600; font-size: 0.95rem; }
 .chart-box { position: relative; }
+.chart svg.surface-svg { overflow: hidden; }
 .chart svg { width: 100%; height: auto; display: block; overflow: visible; }
 .chart text { fill: var(--muted); font-size: 11px; }
 .chart .axis-label, .chart .panel-title { fill: var(--text); font-size: 12px; }
