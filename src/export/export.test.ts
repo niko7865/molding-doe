@@ -49,6 +49,7 @@ describe('xlsx', () => {
     expect(text).toContain('<sheet name="Runs"')
     expect(text).toContain('<sheet name="Shots"')
     expect(text).toContain('<sheet name="Tolerances"')
+    expect(text).toContain('Slowest recovery (s)')
     expect(text).toContain('<sheet name="Viscosity curve"')
     expect(text).toContain('Boss height cavity 1 (mm)')
     // Also exports molding studies when the DOE stage is off.

@@ -561,7 +561,24 @@ function predictionLimits(p: {
     Math.min(...p.xs),
     Math.max(...p.xs),
   ].filter((v): v is number => v !== null && Number.isFinite(v))
-  const start = candidates.find(ok)
+  let start = candidates.find(ok)
+  // For a one-sided spec where every observed point fell outside spec, probe further into the valid side
+  // as long as the line moves away from the spec boundary faster than the prediction interval widens.
+  if (start === undefined && (p.meanLow === null) !== (p.meanHigh === null)) {
+    const asymptote = (tq * s) / Math.sqrt(p.sxx)
+    if (Math.abs(p.slope) > asymptote + 1e-12) {
+      const bound = p.meanLow ?? p.meanHigh!
+      const dir = p.meanLow !== null ? 1 : -1
+      const step0 = Math.max(Math.sqrt(p.sxx / p.n), Math.abs(bound - p.xMean), 1)
+      for (let i = 0; i < 20; i++) {
+        const probe = bound + dir * step0 * 2 ** i
+        if (ok(probe)) {
+          start = probe
+          break
+        }
+      }
+    }
+  }
   if (start === undefined) return { low: null, high: null, noMargin: true }
   const edge = (target: number | null): number | null => {
     if (target === null) return null

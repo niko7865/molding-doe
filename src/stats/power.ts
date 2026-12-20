@@ -87,7 +87,10 @@ export function designPower(coded: number[][], modelTerms: number, d: number, al
   return factorialPower(effectRuns(coded), d, alpha, modelTerms, coded.length)
 }
 
-/** Runs with the least-covered factor at its low or high level (|coded| ≥ 1). */
+/**
+ * Runs with the least-covered factor at its low or high level (|coded| ≥ 1).
+ * On rotatable CCDs axial points sit at |coded| = α > 1 and are counted at the same weight as ±1 runs.
+ */
 function effectRuns(coded: number[][]): number {
   const k = coded[0]?.length ?? 0
   let fewest = Infinity
@@ -120,7 +123,8 @@ export function requiredReplicates(
 
 /**
  * Terms in the model each design type is built to fit: main effects for screening designs, main effects
- * and two-factor interactions for full factorials, plus squared terms for response surface designs.
+ * and two-factor interactions for full factorials (assuming 3-factor+ interactions are pooled into error,
+ * even though Analyze's candidate model starts up to 4-factor), plus squared terms for response surface designs.
  */
 export function designModelTerms(type: string, k: number): number {
   const twoFi = (k * (k - 1)) / 2

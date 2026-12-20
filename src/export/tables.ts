@@ -250,10 +250,11 @@ export function guideSheets(study: Study): Sheet[] {
       out.push({
         name: 'Screw recovery',
         rows: [
-          [withUnit('Back pressure', pUnit), 'Mean recovery (s)', 'Range (s)', 'Within limit'],
+          [withUnit('Back pressure', pUnit), 'Mean recovery (s)', 'Slowest recovery (s)', 'Range (s)', 'Within limit'],
           ...r.points.map((pt): Cell[] => [
             clean(toDisplay(pt.backPressure, 'pressure', u)),
             clean(pt.mean),
+            clean(pt.max),
             clean(pt.range),
             pt.ok ? 'Yes' : 'No',
           ]),

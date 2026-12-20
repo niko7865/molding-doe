@@ -377,4 +377,15 @@ describe('merging study-level records filled in at the press', () => {
     expect(merged.analysis!.confirmation!.values['weight:mean']).toEqual([12])
     expect(merged.analysis!.tolerances).toEqual({ alarmFraction: 0.4 })
   })
+
+  it('flags a conflict rather than overwriting an edited checklist label when the other copy ticked the old label', () => {
+    const base = makeTestStudy()
+    const mine: Study = { ...base, qualification: { checklist: [{ id: 'c1', label: 'Dry resin at 180 F', done: false }] } }
+    const theirs: Study = { ...base, qualification: { checklist: [{ id: 'c1', label: 'Material dried', done: true, date: '2026-12-20', initials: 'JS' }] } }
+    const { merged, conflicts } = mergeStudies(mine, theirs)
+    expect(merged.qualification!.checklist![0].label).toBe('Dry resin at 180 F')
+    expect(merged.qualification!.checklist![0].done).toBe(false)
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0]).toMatchObject({ field: 'qualification', part: 'checklist', id: 'c1' })
+  })
 })

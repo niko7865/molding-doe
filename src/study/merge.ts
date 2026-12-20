@@ -99,8 +99,8 @@ function mergeQualification(mine: Qualification | undefined, theirs: Qualificati
   const checklist = mergeById(
     mine.checklist,
     theirs.checklist,
-    // Ticked on their side only: take their tick with its date and initials.
-    (m, t) => (!m.done && t.done && !m.date && !m.initials ? t : null),
+    // Ticked on their side only with the same label: take their tick with its date and initials.
+    (m, t) => (!m.done && t.done && !m.date && !m.initials && m.label === t.label ? t : null),
     (m, t) => conflicts.push({ field: 'qualification', part: 'checklist', id: m.id, mine: m, theirs: t }),
     counter,
   )

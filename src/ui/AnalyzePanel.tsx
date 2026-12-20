@@ -1054,6 +1054,7 @@ export function TolerancesReport({ study }: { study: Study }) {
 function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
   const res = useMemo(() => computeProcessTolerances(study), [study])
   const [chartRespId, setChartRespId] = useState<string>('')
+  const [chartCheckLabel, setChartCheckLabel] = useState<string>('')
   const continuous = study.responses.filter((r) => r.kind === 'continuous')
   const defaultMon = continuous.find((r) => r.monitored)?.id ?? continuous[0]?.id ?? ''
   const [monId, setMonId] = useState<string>(defaultMon)
@@ -1069,6 +1070,12 @@ function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
   }
 
   const activeSpec = res.specResponses.find((x) => x.response.id === chartRespId) ?? res.specResponses[0]
+  const chartChecks = activeSpec
+    ? activeSpec.checks.length > 1
+      ? [{ label: `${activeSpec.response.name}, cavity mean`, analysis: activeSpec.analysis }, ...activeSpec.checks.filter((c) => c.label !== `${activeSpec.response.name}, cavity mean`)]
+      : activeSpec.checks
+    : []
+  const activeCheck = chartChecks.find((c) => c.label === chartCheckLabel) ?? chartChecks[0]
   const monitoring = useMemo(() => (monId ? computeMonitoringLimits(study, monId) : []), [study, monId])
 
   return (
@@ -1105,30 +1112,55 @@ function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
         <TolerancesReport study={study} />
       </section>
 
-      {activeSpec && (
+      {activeSpec && activeCheck && (
         <section className="card">
           <div className="row spread">
             <h2>Sensitivity charts</h2>
-            <label className="field">
-              <span>Response</span>
-              <select value={activeSpec.response.id} onChange={(e) => setChartRespId(e.target.value)}>
-                {res.specResponses.map((x) => (
-                  <option key={x.response.id} value={x.response.id}>
-                    {x.response.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="row">
+              <label className="field">
+                <span>Response</span>
+                <select
+                  value={activeSpec.response.id}
+                  onChange={(e) => {
+                    setChartRespId(e.target.value)
+                    setChartCheckLabel('')
+                  }}
+                >
+                  {res.specResponses.map((x) => (
+                    <option key={x.response.id} value={x.response.id}>
+                      {x.response.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {chartChecks.length > 1 && (
+                <label className="field">
+                  <span>View</span>
+                  <select value={activeCheck.label} onChange={(e) => setChartCheckLabel(e.target.value)}>
+                    {chartChecks.map((c) => (
+                      <option key={c.label} value={c.label}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
           </div>
+          {chartChecks.length > 1 && (
+            <p className="muted small">
+              Showing <strong>{activeCheck.label}</strong>. The tolerance table checks every cavity individually.
+            </p>
+          )}
           <div className="charts">
             {res.factors.map((ft) => {
-              const pts = sensitivityCurve(study, ft.factorIndex, activeSpec.analysis, res.setpoint, res.basis)
+              const pts = sensitivityCurve(study, ft.factorIndex, activeCheck.analysis, res.setpoint, res.basis)
               const fUnit = unitLabel(ft.factor.quantity, study.units)
               const yUnit = unitLabel(activeSpec.response.quantity, study.units)
               return (
                 <ScatterChart
                   key={ft.factor.id}
-                  title={`${activeSpec.response.name} vs ${ft.factor.name}`}
+                  title={`${activeCheck.label} vs ${ft.factor.name}`}
                   points={pts.map((pt) => ({ x: pt.x, y: pt.fit, highlight: true }))}
                   curve={res.basis === 'mean' ? undefined : pts.map((pt) => ({ x: pt.x, y: pt.hi }))}
                   xLabel={fUnit ? `${ft.factor.name} (${fUnit})` : ft.factor.name}
@@ -1186,7 +1218,13 @@ function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
                         <td className="num">{m.noMargin ? 'No margin' : m.limitLow !== null ? `${fmt(m.limitLow)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
                         <td className="num">{m.noMargin ? 'No margin' : m.limitHigh !== null ? `${fmt(m.limitHigh)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
                         <td className="num muted">
-                          {m.meanLimitLow !== null ? fmt(m.meanLimitLow) : '–'} to {m.meanLimitHigh !== null ? fmt(m.meanLimitHigh) : '–'}
+                          {(() => {
+                            const u = m.unit ? ` ${m.unit}` : ''
+                            if (m.meanLimitLow !== null && m.meanLimitHigh !== null) return `${fmt(m.meanLimitLow)} to ${fmt(m.meanLimitHigh)}${u}`
+                            if (m.meanLimitLow !== null) return `≥ ${fmt(m.meanLimitLow)}${u}`
+                            if (m.meanLimitHigh !== null) return `≤ ${fmt(m.meanLimitHigh)}${u}`
+                            return '–'
+                          })()}
                         </td>
                         <td>{m.rSquared >= 0.7 ? 'Strong' : m.rSquared >= 0.5 ? 'Moderate' : 'Weak (use with caution)'}</td>
                       </tr>

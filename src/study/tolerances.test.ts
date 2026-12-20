@@ -113,6 +113,14 @@ describe('process tolerances and alarm limits', () => {
     const [none] = computeMonitoringLimits(tight, 'peak')
     expect(none.noMargin).toBe(true)
     expect(none.limitLow).toBeNull()
+
+    // One-sided upper spec below all observed values still finds a valid PI-safe upper limit when slope outpaces PI growth.
+    const oneSided: Study = { ...s, responses: s.responses.map((r) => (r.id === 'dim' ? { ...r, specLow: undefined, specHigh: 8.0 } : r)) }
+    const [upper] = computeMonitoringLimits(oneSided, 'peak')
+    expect(upper.noMargin).toBe(false)
+    expect(upper.limitLow).toBeNull()
+    expect(upper.limitHigh).not.toBeNull()
+    expect(upper.limitHigh!).toBeLessThan(upper.meanLimitHigh!)
   })
 
   it('checks every cavity, so one cavity drifting out of spec limits the tolerance even when the mean is in', () => {
