@@ -300,4 +300,87 @@ describe('analysis glue', () => {
     expect(seriesData(s, meanSeries).y[0]).toBeCloseTo(17, 12)
     expect(seriesData(s, shotSdSeries).y[0]).toBeCloseTo(2, 12)
   })
+
+  it('labels error estimates accurately for replicates, center points, pooled terms, and split-plot designs', () => {
+    // Replicated full factorial
+    const rep = runStudy('full-factorial', (x, _c, i) => 10 + x[0] + noise(i))
+    const repA = analyzeSeries(rep, seriesList(rep)[0])
+    expect(repA.errorEstimate.kind).toBe('replicates')
+    expect(repA.errorEstimate.keepBorderline).toBe(false)
+
+    // Unreplicated with center points
+    let cp: Study = {
+      ...createStudy('cp'),
+      cavities: 1,
+      factors: [factorFromPreset('melt_temp'), factorFromPreset('hold_pressure'), factorFromPreset('hold_time')],
+      responses: [{ id: 'y', name: 'Y', kind: 'continuous', quantity: 'none', perCavity: false }],
+    }
+    const cpDraft = { ...defaultDraft(3), type: 'full-factorial' as const, centerPoints: 3, replicates: 1, shotsPerRun: 1, seed: 2 }
+    cp = applyDesign(cp, cpDraft, previewDesign(cp, cpDraft))
+    cp.runs = cp.runs.map((r, i) => ({ ...r, status: 'done', results: { y: [20 + 2 * r.coded![0] + noise(i)] } }))
+    const cpA = analyzeSeries(cp, seriesList(cp)[0])
+    expect(cpA.errorEstimate.kind).toBe('center-points')
+    expect(cpA.errorEstimate.keepBorderline).toBe(false)
+
+    // Unreplicated without center points
+    let pooled: Study = {
+      ...createStudy('pooled'),
+      cavities: 1,
+      factors: [factorFromPreset('melt_temp'), factorFromPreset('hold_pressure'), factorFromPreset('hold_time')],
+      responses: [{ id: 'y', name: 'Y', kind: 'continuous', quantity: 'none', perCavity: false }],
+    }
+    const pDraft = { ...defaultDraft(3), type: 'full-factorial' as const, centerPoints: 0, replicates: 1, shotsPerRun: 1, seed: 2 }
+    pooled = applyDesign(pooled, pDraft, previewDesign(pooled, pDraft))
+    pooled.runs = pooled.runs.map((r, i) => ({ ...r, status: 'done', results: { y: [20 + 2 * r.coded![0] + noise(i)] } }))
+    const pA = analyzeSeries(pooled, seriesList(pooled)[0])
+    expect(pA.errorEstimate.kind).toBe('pooled-terms')
+    expect(pA.errorEstimate.keepBorderline).toBe(true)
+    expect(pA.errorEstimate.note).toMatch(/confirmation run/i)
+
+    // REML split-plot reports both strata
+    let sp: Study = {
+      ...createStudy('spLabel'),
+      cavities: 1,
+      factors: [factorFromPreset('melt_temp'), factorFromPreset('hold_pressure'), factorFromPreset('mold_temp')],
+      responses: [{ id: 'y', name: 'Y', kind: 'continuous', quantity: 'none', perCavity: false }],
+    }
+    const spDraft = { ...defaultDraft(3), type: 'full-factorial' as const, centerPoints: 3, replicates: 1, shotsPerRun: 1, seed: 4 }
+    sp = applyDesign(sp, spDraft, previewDesign(sp, spDraft))
+    sp.runs = sp.runs.map((r, i) => ({ ...r, status: 'done', results: { y: [30 + 2 * r.coded![0] + r.coded![2] + noise(i)] } }))
+    const spA = analyzeSeries(sp, seriesList(sp)[0])
+    expect(spA.splitPlot?.ok).toBe(true)
+    expect(spA.errorEstimate.label).toContain('whole-plot error')
+    expect(spA.errorEstimate.label).toContain('subplot error')
+  })
+
+  it('never pools shot-to-shot scatter as replicate error', () => {
+    const build = (spread: number) => {
+      let s: Study = {
+        ...createStudy('noPool'),
+        cavities: 1,
+        factors: [factorFromPreset('melt_temp'), factorFromPreset('hold_pressure'), factorFromPreset('hold_time')],
+        responses: [{ id: 'y', name: 'Y', kind: 'continuous', quantity: 'none', perCavity: false }],
+      }
+      const draft = { ...defaultDraft(3), type: 'full-factorial' as const, centerPoints: 0, replicates: 1, shotsPerRun: 5, seed: 7 }
+      s = applyDesign(s, draft, previewDesign(s, draft))
+      s.runs = s.runs.map((r, i) => {
+        const mean = 50 + 2 * r.coded![0] - 1.5 * r.coded![1] + noise(i)
+        const offsets = [-2, -1, 0, 1, 2].map((o) => mean + o * spread)
+        return { ...setShotValues(r, 'y', offsets.map((v) => [v]), 1), status: 'done' as const }
+      })
+      return analyzeSeries(s, seriesList(s).find((x) => x.key === 'y:value')!)
+    }
+
+    const low = build(0)
+    const high = build(2.0)
+    expect(low.fit.n).toBe(8)
+    expect(high.fit.n).toBe(8)
+    expect(low.fit.anova.pureError).toBeNull()
+    expect(high.fit.anova.pureError).toBeNull()
+    expect(high.fit.dfError).toBe(low.fit.dfError)
+    expect(high.fit.mse).toBeCloseTo(low.fit.mse ?? 0, 12)
+    expect(high.fit.coefficients.map((c) => c.se)).toEqual(low.fit.coefficients.map((c) => c.se))
+    expect(high.fit.coefficients.map((c) => c.t)).toEqual(low.fit.coefficients.map((c) => c.t))
+    expect(high.fit.coefficients.map((c) => c.p)).toEqual(low.fit.coefficients.map((c) => c.p))
+  })
 })

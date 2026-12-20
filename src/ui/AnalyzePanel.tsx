@@ -514,6 +514,10 @@ export function ModelSummary({ a, names, ws, study }: { a: SeriesAnalysis; names
           </dd>
         </div>
       </dl>
+      <p className="small">
+        <strong>Error estimate:</strong> {a.errorEstimate.label}
+      </p>
+      {a.errorEstimate.note && <p className="small muted">{a.errorEstimate.note}</p>}
       {a.warnings.length > 0 && (
         <ul className="notes">
           {a.warnings.map((w) => (

@@ -149,6 +149,13 @@ export interface CustomRunCheck {
   outsideRange: boolean
 }
 
+export interface ErrorEstimateInfo {
+  kind: 'replicates' | 'center-points' | 'pooled-terms' | 'none'
+  label: string
+  keepBorderline: boolean
+  note?: string
+}
+
 export interface SeriesAnalysis {
   series: Series
   data: SeriesData
@@ -157,9 +164,53 @@ export interface SeriesAnalysis {
   reduction: Reduction | null
   splitPlot: SplitPlotResult | null
   curvature: CurvatureTest | null
+  errorEstimate: ErrorEstimateInfo
   includeCustomRuns: boolean
   customChecks: CustomRunCheck[]
   warnings: string[]
+}
+
+/** Describes which error estimate backs the p-values, handling REML split-plot strata explicitly. */
+export function describeErrorEstimate(a: Pick<SeriesAnalysis, 'data' | 'fit' | 'splitPlot'>, study: Study): ErrorEstimateInfo {
+  const centerRuns = a.data.runs.filter((r) => r.kind === 'center').length
+  const centerPureDf = Math.max(0, centerRuns - 1)
+  const pureErrorDf = a.fit.anova.pureError?.df ?? 0
+  const hasReplicates = (study.design?.replicates ?? 1) > 1 || pureErrorDf > centerPureDf
+  const hasCenterPoints = centerRuns >= 2
+  const keepBorderline = !hasReplicates && !hasCenterPoints
+  const kind: ErrorEstimateInfo['kind'] =
+    a.fit.dfError === 0 && !a.splitPlot?.ok
+      ? 'none'
+      : hasReplicates
+        ? 'replicates'
+        : hasCenterPoints
+          ? 'center-points'
+          : 'pooled-terms'
+
+  const src = hasReplicates ? 'replicates' : hasCenterPoints ? 'center points' : 'pooled unused terms'
+  let label: string
+  if (a.splitPlot?.ok) {
+    label = `REML split-plot: whole-plot error (${a.splitPlot.wholePlotError.df} DF) for hard-to-change terms; subplot error (${a.splitPlot.subplotError.df} DF, from ${src}) for easy-to-change terms.`
+  } else if (kind === 'none') {
+    label = 'No residual DF (saturated model; judged with Lenth’s method).'
+  } else if (kind === 'replicates') {
+    label = `Replicates (pure error, ${pureErrorDf} DF; ${a.fit.dfError} total residual DF).`
+  } else if (kind === 'center-points') {
+    label = `Center points (pure error, ${pureErrorDf} DF; ${a.fit.dfError} total residual DF).`
+  } else {
+    label = `Pooled higher-order / unused model terms (${a.fit.dfError} residual DF).`
+  }
+
+  return {
+    kind,
+    label,
+    keepBorderline,
+    ...(keepBorderline
+      ? {
+          note: 'No true replicates or center points: p-values rely on unused model terms. Consider keeping borderline terms rather than dropping them and verify with a confirmation run (Johnson p215).',
+        }
+      : {}),
+  }
 }
 
 export function settingsFor(study: Study, key: string): SeriesSettings {
@@ -298,7 +349,8 @@ export function analyzeSeries(study: Study, series: Series): SeriesAnalysis {
     }
   }
 
-  return { series, data, candidates, fit, reduction, splitPlot, curvature, includeCustomRuns, customChecks, warnings }
+  const errorEstimate = describeErrorEstimate({ data, fit, splitPlot }, study)
+  return { series, data, candidates, fit, reduction, splitPlot, curvature, errorEstimate, includeCustomRuns, customChecks, warnings }
 }
 
 /** True when a coded point sits outside the tested DOE region box or rotatable sphere. */

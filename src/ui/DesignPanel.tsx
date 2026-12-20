@@ -260,8 +260,14 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
 
       <div className="grid">
         <NumberField label="Center points per block" value={draft.centerPoints} quantity="none" units="metric" min={0} integer onChange={(v) => v !== undefined && v >= 0 && set({ centerPoints: Math.round(v) })} />
-        <NumberField label="Replicates" value={draft.replicates} quantity="none" units="metric" min={1} integer onChange={(v) => v !== undefined && v >= 1 && set({ replicates: Math.round(v) })} />
-        <NumberField label="Shots per run" value={draft.shotsPerRun ?? 1} quantity="none" units="metric" min={1} integer onChange={(v) => v !== undefined && v >= 1 && set({ shotsPerRun: Math.round(v) })} />
+        <div>
+          <NumberField label="Replicates" value={draft.replicates} quantity="none" units="metric" min={1} integer onChange={(v) => v !== undefined && v >= 1 && set({ replicates: Math.round(v) })} />
+          <p className="muted small">True repeat runs after resetting the press.</p>
+        </div>
+        <div>
+          <NumberField label="Shots per run" value={draft.shotsPerRun ?? 1} quantity="none" units="metric" min={1} integer onChange={(v) => v !== undefined && v >= 1 && set({ shotsPerRun: Math.round(v) })} />
+          <p className="muted small">Consecutive shots measured per run (repetitions, averaged).</p>
+        </div>
         <NumberField
           label="Shots to collect"
           value={draft.shotsToCollect ?? Math.max(draft.shotsPerRun ?? 1, 5)}
@@ -291,6 +297,13 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
           </label>
         )}
       </div>
+      {draft.replicates === 1 && (
+        <p className="muted small">
+          {(draft.shotsPerRun ?? 1) > 1
+            ? 'Repetitions are averaged; the error estimate comes from unused model terms, so borderline effects deserve a confirmation run.'
+            : 'Unreplicated (1 replicate): the error estimate comes from center points or unused model terms, so borderline effects deserve a confirmation run.'}
+        </p>
+      )}
       <div className="row">
         <label className="check">
           <input type="checkbox" checked={draft.randomize} onChange={(e) => set({ randomize: e.target.checked })} />
