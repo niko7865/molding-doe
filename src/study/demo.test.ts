@@ -35,7 +35,7 @@ describe('demo study', () => {
   })
 
   it('has every pre-DOE study done, agreeing with the DOE ranges', () => {
-    expect(GUIDE_STUDIES.map((g) => statusOf(s, g.key))).toEqual(new Array(6).fill('done'))
+    expect(GUIDE_STUDIES.map((g) => statusOf(s, g.key))).toEqual(GUIDE_STUDIES.map(() => 'done'))
     expect(viscosityCurve(s.guide!.viscosity!).flatFrom).not.toBeNull()
     expect(gateSeal(s.guide!.gateSeal!).sealTime).toBe(5)
     const w = processWindow(s.guide!.window!)

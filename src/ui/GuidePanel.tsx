@@ -8,6 +8,7 @@ import {
   coolingTime,
   DEFAULT_ALLOWABLE_IMBALANCE,
   DEFAULT_FLAT_THRESHOLD,
+  DEFAULT_RECOVERY_RANGE,
   DEFAULT_SEAL_TOLERANCE,
   gateSeal,
   gateSealWeight,
@@ -16,6 +17,7 @@ import {
   PACK_GAIN,
   pressureDrop,
   processWindow,
+  screwRecovery,
   viscosityCurve,
   type GuideKey,
   type GuideStatus,
@@ -23,7 +25,7 @@ import {
 import { fullRange, TEMPERATURE_PRESETS, type TemperatureKind } from '../study/material'
 import { FACTOR_PRESETS, factorFromPreset } from '../study/presets'
 import { doeEnabled, type Guide, type Study } from '../study/schema'
-import { toDisplay, unitLabel, type Quantity } from '../study/units'
+import { fromDisplay, toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
 import { ParetoChart, ScatterChart } from './charts'
@@ -49,6 +51,17 @@ const DEFAULTS: { [K in GuideKey]: (study: Study) => NonNullable<Guide[K]> } = {
   gateSeal: () => ({ rows: [1, 2, 3, 4, 5, 6, 7, 8].map((time) => ({ time, weight: null })) }),
   cooling: () => ({ label: 'Critical dimension', quantity: 'length', rows: Array.from({ length: 6 }, () => ({ time: null, value: null })) }),
   window: () => ({ temperature: 'melt', rows: [] }),
+  screwRecovery: (study) => {
+    const ratio = pressRatio(study)
+    const startPsi = [600, 700, 800, 900]
+    return {
+      maxRange: DEFAULT_RECOVERY_RANGE,
+      rows: startPsi.map((p) => ({
+        backPressure: fromDisplay(p, 'pressure', 'imperial') / ratio,
+        times: [null, null, null],
+      })),
+    }
+  },
 }
 
 /** Plastic-pressure reading in the study's units, e.g. "18,000 psi". */
@@ -1102,6 +1115,140 @@ function WindowStudy({ study, ws, go }: { study: Study; ws: Workspace; go?: (id:
   )
 }
 
+// 7. Screw recovery --------------------------------------------------------------------------
+
+function screwRecoveryOpts(study: Study) {
+  const c = study.guide?.cooling && !study.guide.cooling.skipped ? coolingTime(study.guide.cooling).shortest ?? undefined : undefined
+  return {
+    ratio: pressRatio(study),
+    screwDiameter: study.machine?.screwDiameter,
+    maxSurfaceSpeed: study.material?.maxSurfaceSpeed,
+    coolingTime: c,
+  }
+}
+
+function ScrewRecoveryResultView({ study }: { study: Study }) {
+  const g = study.guide?.screwRecovery
+  if (!g) return null
+  const opts = screwRecoveryOpts(study)
+  const r = screwRecovery(g, opts)
+  const pUnit = unitLabel('pressure', study.units)
+  const showBack = (v: number) => toDisplay(v, 'pressure', study.units)
+  return (
+    <>
+      {r.points.length >= 2 ? (
+        <ScatterChart
+          title="Recovery-time range vs back pressure"
+          points={r.points.map((pt) => ({ x: showBack(pt.backPressure), y: pt.range, highlight: pt.ok }))}
+          xLabel={`Back pressure (${pUnit}${study.machine?.pressureDisplay === 'hydraulic' ? ' hydraulic' : ''})`}
+          yLabel="Recovery time range (s)"
+          connect
+          band={[0, r.maxRange]}
+          vline={r.suggestedBackPressure !== null ? { x: showBack(r.suggestedBackPressure), label: 'Suggested' } : undefined}
+        />
+      ) : (
+        <p className="muted">Enter at least two back pressure steps with two or more recovery times each.</p>
+      )}
+      {r.points.length >= 2 && (
+        <Suggestion tone={r.suggestedBackPressure !== null ? 'info' : 'warn'}>
+          {r.suggestedBackPressure !== null
+            ? `Lowest back pressure with recovery-time range under ${fmt(r.maxRange)} s: ${pressureText(r.suggestedBackPressure, study)}${opts.ratio !== 1 ? ` (${pressureText(r.suggestedBackPressure * opts.ratio, study)} plastic)` : ''}. Mean recovery time: ${r.meanRecovery !== null ? `${fmt(r.meanRecovery)} s` : '–'}.`
+            : `No tested back pressure achieved a recovery-time range under ${fmt(r.maxRange)} s. Step back pressure higher in ~${pressureText(fromDisplay(100, 'pressure', 'imperial') / opts.ratio, study)} increments.`}
+        </Suggestion>
+      )}
+      {r.surfaceSpeed !== null && (
+        <Suggestion tone={r.surfaceSpeedOver ? 'warn' : 'info'}>
+          Screw surface speed: <strong>{formatValue(r.surfaceSpeed, 'speed', study)}</strong>
+          {opts.maxSurfaceSpeed !== undefined
+            ? r.surfaceSpeedOver
+              ? ` — exceeds material max of ${formatValue(opts.maxSurfaceSpeed, 'speed', study)}. Lower screw rpm to reduce shear heating.`
+              : ` — within material max of ${formatValue(opts.maxSurfaceSpeed, 'speed', study)}.`
+            : '.'}
+        </Suggestion>
+      )}
+      {r.coolingMargin !== null && (
+        <Suggestion tone={r.tightCooling ? 'warn' : 'info'}>
+          {r.tightCooling
+            ? `Recovery leaves only ${fmt(r.coolingMargin)} s before cooling ends (${fmt(opts.coolingTime!)} s). Raise screw speed (within surface-speed limit) or extend cooling so recovery finishes at least 1 s early.`
+            : `Recovery finishes ${fmt(r.coolingMargin)} s before cooling ends (${fmt(opts.coolingTime!)} s).`}
+        </Suggestion>
+      )}
+    </>
+  )
+}
+
+function ScrewRecoveryStudy({ study, ws }: { study: Study; ws: Workspace }) {
+  const g = study.guide?.screwRecovery ?? DEFAULTS.screwRecovery(study)
+  type Row = (typeof g.rows)[number]
+  const patch = (p: Partial<typeof g>) => patchGuide(ws, 'screwRecovery', DEFAULTS.screwRecovery(study), (x) => ({ ...x, ...p }))
+  const opts = screwRecoveryOpts(study)
+  const r = screwRecovery(g, opts)
+  const startLo = fromDisplay(600, 'pressure', 'imperial') / opts.ratio
+  const startHi = fromDisplay(750, 'pressure', 'imperial') / opts.ratio
+  const applyBackPressure = () => {
+    if (r.suggestedBackPressure === null) return
+    const targetKey: GuideKey = study.guide?.cooling ? 'cooling' : 'screwRecovery'
+    ws.update((s) => {
+      const prev = s.guide?.[targetKey] ?? DEFAULTS[targetKey](s)
+      return {
+        ...s,
+        guide: {
+          ...s.guide,
+          [targetKey]: { ...prev, settings: { ...(prev.settings ?? {}), back: r.suggestedBackPressure! } },
+        },
+      }
+    })
+  }
+  return (
+    <>
+      <RatioNote study={study} />
+      <p className="muted small">
+        Recommended start range: {pressureText(startLo, study)} to {pressureText(startHi, study)} (600–750 psi plastic
+        {opts.ratio !== 1 ? `, divided by ratio ${fmt(opts.ratio)}` : ''}), raised in ~{pressureText(fromDisplay(100, 'pressure', 'imperial') / opts.ratio, study)} steps.
+      </p>
+      <div className="row">
+        <NumberField label="Screw speed" value={g.rpm ?? undefined} quantity="rotation" units={study.units} min={0} onChange={(v) => patch({ rpm: v ?? null })} />
+        <NumberField
+          label="Max recovery range (s)"
+          value={g.maxRange ?? DEFAULT_RECOVERY_RANGE}
+          quantity="time"
+          units={study.units}
+          min={0.1}
+          onChange={(v) => patch({ maxRange: v !== undefined && v > 0 ? v : undefined })}
+        />
+      </div>
+      <RowsTable<Row>
+        study={study}
+        rows={g.rows}
+        onChange={(rows) => patch({ rows })}
+        newRow={() => ({ backPressure: null, times: [null, null, null] })}
+        columns={[
+          { label: `Back pressure${opts.ratio !== 1 ? ' (hydraulic)' : ''}`, quantity: 'pressure', get: (x) => x.backPressure, set: (x, v) => ({ ...x, backPressure: v }) },
+          ...[0, 1, 2].map((i) => ({
+            label: `Shot ${i + 1}`,
+            quantity: 'time' as Quantity,
+            get: (x: Row) => x.times[i] ?? null,
+            set: (x: Row, v: number | null): Row => {
+              const times = Array.from({ length: 3 }, (_, j) => x.times[j] ?? null)
+              times[i] = v
+              return { ...x, times }
+            },
+          })),
+        ]}
+      />
+      <ScrewRecoveryResultView study={{ ...study, guide: { ...study.guide, screwRecovery: g } }} />
+      {r.suggestedBackPressure !== null && (
+        <div className="row">
+          <button type="button" className="btn" onClick={applyBackPressure}>
+            Set back pressure to {pressureText(r.suggestedBackPressure, study)}
+          </button>
+          <span className="muted small">Writes the value into the {study.guide?.cooling ? 'cooling study' : 'current study'} process settings.</span>
+        </div>
+      )}
+    </>
+  )
+}
+
 // Panel --------------------------------------------------------------------------------------
 
 const VIEWS: Record<GuideKey, (p: { study: Study; ws: Workspace; go?: (id: SectionId) => void }) => ReactNode> = {
@@ -1111,6 +1258,7 @@ const VIEWS: Record<GuideKey, (p: { study: Study; ws: Workspace; go?: (id: Secti
   gateSeal: GateSealStudy,
   cooling: CoolingStudy,
   window: WindowStudy,
+  screwRecovery: ScrewRecoveryStudy,
 }
 
 const RESULT_VIEWS: Record<GuideKey, (p: { study: Study }) => ReactNode> = {
@@ -1120,6 +1268,7 @@ const RESULT_VIEWS: Record<GuideKey, (p: { study: Study }) => ReactNode> = {
   gateSeal: GateSealResultView,
   cooling: CoolingResultView,
   window: WindowResultView,
+  screwRecovery: ScrewRecoveryResultView,
 }
 
 /** A study's chart and suggestion, read-only (for the report). */
@@ -1140,7 +1289,7 @@ export function GuidePanel({ ws, study, go }: { ws: Workspace; study: Study; go?
   return (
     <div className="guide">
       <nav className="card guide-nav" aria-label="Molding studies">
-        <p className="muted small">The six scientific molding studies, in the order to run them: each one sets something the next relies on. Skip any that don’t apply; the report shows what was done.</p>
+        <p className="muted small">The scientific molding studies, in the order to run them: each one sets something the next relies on. Skip any that don’t apply; the report shows what was done.</p>
         <ol>
           {GUIDE_STUDIES.map((s) => {
             const st = statusOf(study, s.key)

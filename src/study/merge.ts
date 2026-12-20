@@ -27,7 +27,7 @@ export interface MergeResult {
 
 export class MergeError extends Error {}
 
-const GUIDE_OPTION_KEYS = ['threshold', 'xAxis', 'method', 'smooth', 'gate', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
+const GUIDE_OPTION_KEYS = ['threshold', 'xAxis', 'method', 'smooth', 'gate', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature', 'rpm', 'maxRange'] as const
 
 function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
   if (a == null && b == null) return true
@@ -43,6 +43,7 @@ function rowHasData(r: unknown): boolean {
   if ('value' in r) return r.value !== null
   if ('pressure' in r) return r.pressure !== null
   if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
+  if ('backPressure' in r) return r.backPressure !== null || rowHasData((r as { times?: unknown }).times ?? [])
   return false
 }
 

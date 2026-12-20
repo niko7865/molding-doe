@@ -582,6 +582,95 @@ export function processWindow(w: Pick<NonNullable<Guide['window']>, 'rows'>): Wi
   return { good, bad, temp: best.box.temp, hold: best.box.hold, trimmed: true }
 }
 
+// 7. Screw recovery (back pressure & screw speed, Kulkarni p213–215) -------------------------
+
+export const DEFAULT_RECOVERY_RANGE = 1
+
+/** Screw surface speed in mm/s from screw diameter (mm) and rpm: π × D × rpm ÷ 60. */
+export function screwSurfaceSpeed(diameterMm: number | undefined, rpm: number | null | undefined): number | null {
+  if (diameterMm === undefined || rpm === null || rpm === undefined) return null
+  if (!Number.isFinite(diameterMm) || !Number.isFinite(rpm) || diameterMm <= 0 || rpm <= 0) return null
+  return (Math.PI * diameterMm * rpm) / 60
+}
+
+export interface ScrewRecoveryPoint {
+  /** Back pressure as entered (press readout). */
+  backPressure: number
+  /** Plastic back pressure (backPressure × ratio). */
+  plasticPressure: number
+  times: number[]
+  mean: number
+  min: number
+  max: number
+  range: number
+  ok: boolean
+}
+
+export interface ScrewRecoveryResult {
+  points: ScrewRecoveryPoint[]
+  maxRange: number
+  /** Lowest back pressure (press readout) whose recovery-time range is under `maxRange`. */
+  suggestedBackPressure: number | null
+  /** Mean recovery time at the suggested back pressure (or at the highest tested step if none passed). */
+  meanRecovery: number | null
+  /** Calculated screw surface speed, mm/s (null when screw diameter or rpm is missing). */
+  surfaceSpeed: number | null
+  surfaceSpeedOver: boolean
+  /** Cooling time minus mean recovery time, s (null when cooling time or mean recovery is missing). */
+  coolingMargin: number | null
+  /** True when recovery leaves less than 1 s before the end of cooling. */
+  tightCooling: boolean
+}
+
+export function screwRecovery(
+  sr: NonNullable<Guide['screwRecovery']>,
+  opts: { ratio?: number; screwDiameter?: number; maxSurfaceSpeed?: number; coolingTime?: number } = {},
+): ScrewRecoveryResult {
+  const ratio = opts.ratio && Number.isFinite(opts.ratio) && opts.ratio > 0 ? opts.ratio : 1
+  const maxRange = sr.maxRange ?? DEFAULT_RECOVERY_RANGE
+  const points: ScrewRecoveryPoint[] = sr.rows
+    .map((r) => {
+      if (!finite(r.backPressure)) return null
+      const times = r.times.filter(finite)
+      if (times.length < 2) return null
+      const min = Math.min(...times)
+      const max = Math.max(...times)
+      const mean = times.reduce((a, b) => a + b, 0) / times.length
+      const range = max - min
+      return {
+        backPressure: r.backPressure,
+        plasticPressure: r.backPressure * ratio,
+        times,
+        mean,
+        min,
+        max,
+        range,
+        ok: range < maxRange - 1e-9,
+      }
+    })
+    .filter((p): p is ScrewRecoveryPoint => p !== null)
+    .sort((a, b) => a.backPressure - b.backPressure)
+
+  const passing = points.find((p) => p.ok)
+  const suggestedBackPressure = passing ? passing.backPressure : null
+  const meanRecovery = passing ? passing.mean : points.length ? points.at(-1)!.mean : null
+  const surfaceSpeed = screwSurfaceSpeed(opts.screwDiameter, sr.rpm)
+  const surfaceSpeedOver = surfaceSpeed !== null && opts.maxSurfaceSpeed !== undefined && surfaceSpeed > opts.maxSurfaceSpeed + 1e-6
+  const coolingMargin = opts.coolingTime !== undefined && meanRecovery !== null ? opts.coolingTime - meanRecovery : null
+  const tightCooling = coolingMargin !== null && coolingMargin < 1 - 1e-6
+
+  return {
+    points,
+    maxRange,
+    suggestedBackPressure,
+    meanRecovery,
+    surfaceSpeed,
+    surfaceSpeedOver,
+    coolingMargin,
+    tightCooling,
+  }
+}
+
 // Status -------------------------------------------------------------------------------------
 
 export type GuideKey = keyof Guide
@@ -605,5 +694,7 @@ export function guideStatus(guide: Guide | undefined, key: GuideKey, cavities: n
       return coolingTime(guide!.cooling!).points.length >= 3 ? 'done' : 'open'
     case 'window':
       return processWindow(guide!.window!).good.length >= 2 ? 'done' : 'open'
+    case 'screwRecovery':
+      return screwRecovery(guide!.screwRecovery!).points.length >= 2 ? 'done' : 'open'
   }
 }

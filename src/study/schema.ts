@@ -36,6 +36,8 @@ export const machineProfileSchema = z.object({
   clampForce: z.number().positive().optional(),
   /** Maximum screw speed, rpm. */
   maxScrewRpm: z.number().positive().optional(),
+  /** Screw diameter, mm. Optional, for screw surface-speed check. */
+  screwDiameter: z.number().positive().optional(),
 })
 
 /**
@@ -65,6 +67,8 @@ export const materialSchema = z.object({
   shrinkage: range.optional(),
   /** Maximum regrind, percent. */
   maxRegrind: z.number().optional(),
+  /** Maximum recommended screw surface speed, mm/s. */
+  maxSurfaceSpeed: z.number().positive().optional(),
   notes: z.string().optional(),
 })
 
@@ -255,6 +259,16 @@ export const guideSchema = z.object({
       ...guideBase,
       temperature: z.enum(['melt', 'mold']),
       rows: z.array(z.object({ temp: num, hold: num, outcome: z.enum(['good', 'short', 'flash', 'sink', 'other']) })),
+    })
+    .optional(),
+  /** Back pressure and screw speed set-up (Kulkarni p213–215): recovery times for several shots at each back pressure. */
+  screwRecovery: z
+    .object({
+      ...guideBase,
+      rpm: num.optional(),
+      /** Maximum allowable shot-to-shot recovery time range, s (default 1). */
+      maxRange: z.number().positive().optional(),
+      rows: z.array(z.object({ backPressure: num, times: z.array(num) })),
     })
     .optional(),
 })

@@ -38,6 +38,12 @@ export const GUIDE_STUDIES: { key: GuideKey; title: string; why: string; how: st
     why: 'Finds the shortest cooling time that still gives a stable, in-spec part.',
     how: 'At the process from the earlier studies, step cooling time down 1–2 s at a time from comfortably long, in semi-automatic, collecting three shots at each. Watch for pin push and warpage, and measure a critical dimension. Remember the part also cools during fill and hold.',
   },
+  {
+    key: 'screwRecovery',
+    title: 'Screw recovery',
+    why: 'Sets back pressure for consistent melt prep and checks screw surface speed and recovery time against cooling (Kulkarni p213–215).',
+    how: 'Start back pressure at 600–750 psi plastic (converted by the intensification ratio if the press reads hydraulic) and raise it about 100 psi at a time until recovery time varies by less than 1 s across shots. Check that screw surface speed stays inside the resin limit and recovery finishes at least 1 s before cooling ends.',
+  },
 ]
 
 /**

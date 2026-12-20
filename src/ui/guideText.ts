@@ -1,4 +1,4 @@
-import { balanceVerdict, coolingTime, cavityBalance, DEFAULT_ALLOWABLE_IMBALANCE, DEFAULT_FLAT_THRESHOLD, gateSeal, packHold, packHoldSignals, pressureDrop, processWindow, viscosityCurve, type GuideKey } from '../guide/studies'
+import { balanceVerdict, coolingTime, cavityBalance, DEFAULT_ALLOWABLE_IMBALANCE, DEFAULT_FLAT_THRESHOLD, gateSeal, packHold, packHoldSignals, pressureDrop, processWindow, screwRecovery, viscosityCurve, type GuideKey } from '../guide/studies'
 import { maxPressure, pressRatio } from '../guide/info'
 import type { Study } from '../study/schema'
 import { fmt } from './chartUtils'
@@ -78,6 +78,21 @@ export function guideSummary(study: Study, key: GuideKey): string {
       return r.temp && r.hold
         ? `Good parts from ${formatValue(r.temp[0], 'temperature', study)} to ${formatValue(r.temp[1], 'temperature', study)} ${g!.window!.temperature} temperature and ${pressureText(r.hold[0], study)} to ${pressureText(r.hold[1], study)} hold pressure.`
         : 'Not enough good settings to define a window.'
+    }
+    case 'screwRecovery': {
+      const c = g!.cooling && !g!.cooling.skipped ? coolingTime(g!.cooling).shortest ?? undefined : undefined
+      const r = screwRecovery(g!.screwRecovery!, {
+        ratio: pressRatio(study),
+        screwDiameter: study.machine?.screwDiameter,
+        maxSurfaceSpeed: study.material?.maxSurfaceSpeed,
+        coolingTime: c,
+      })
+      const parts: string[] = []
+      if (r.suggestedBackPressure !== null) parts.push(`Back pressure ${pressureText(r.suggestedBackPressure, study)} (range < ${fmt(r.maxRange)} s).`)
+      else parts.push(`No tested back pressure kept recovery-time range under ${fmt(r.maxRange)} s.`)
+      if (r.surfaceSpeed !== null) parts.push(`Surface speed ${formatValue(r.surfaceSpeed, 'speed', study)}${r.surfaceSpeedOver ? ' (over limit)' : ''}.`)
+      if (r.tightCooling) parts.push(`Tight cooling margin (${fmt(r.coolingMargin!)} s).`)
+      return parts.join(' ')
     }
   }
 }

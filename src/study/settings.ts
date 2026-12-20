@@ -2,8 +2,8 @@ import type { GuideKey } from '../guide/studies'
 import { outsideRange, type Range, type TemperatureKind } from './material'
 import { newId, type CustomSetting, type Guide, type Study } from './schema'
 
-/** The six studies in the order they are run (matches GUIDE_STUDIES). */
-export const GUIDE_ORDER: GuideKey[] = ['viscosity', 'balance', 'pressureDrop', 'window', 'gateSeal', 'cooling']
+/** The scientific molding studies in the order they are run (matches GUIDE_STUDIES). */
+export const GUIDE_ORDER: GuideKey[] = ['viscosity', 'balance', 'pressureDrop', 'window', 'gateSeal', 'cooling', 'screwRecovery']
 
 export type SettingKey = 'melt' | 'nozzle' | 'barrelFront' | 'barrelRear' | 'moldMoving' | 'moldFixed' | 'injectionLimit' | 'hold' | 'back'
 
@@ -31,6 +31,7 @@ type GuideEntry = NonNullable<Guide[GuideKey]>
 
 /** Settings a study varies on purpose, so a single value would be wrong. */
 export function variedSettings(study: Study, key: GuideKey): SettingKey[] {
+  if (key === 'screwRecovery') return ['back']
   if (key !== 'window') return []
   const t = study.guide?.window?.temperature ?? 'melt'
   return ['hold', ...(t === 'melt' ? (['melt', 'nozzle', 'barrelFront', 'barrelRear'] as const) : (['moldMoving', 'moldFixed'] as const))]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balanceVerdict, cavityBalance, coolingTime, gateSeal, guideStatus, packHold, packHoldSignals, pressureDrop, processWindow, shortShotSeries, viscosityCurve } from './studies'
+import { balanceVerdict, cavityBalance, coolingTime, gateSeal, guideStatus, packHold, packHoldSignals, pressureDrop, processWindow, screwRecovery, screwSurfaceSpeed, shortShotSeries, viscosityCurve } from './studies'
 
 describe('viscosity curve', () => {
   it('computes relative viscosity and finds where it levels off', () => {
@@ -402,5 +402,48 @@ describe('separating pack and hold', () => {
       },
     }
     expect(packHold(g)).toEqual({ target: 11.1, holdPressure: 7000, pressureUnbracketed: true, holdTime: 4, timeUnbracketed: true })
+  })
+})
+
+describe('screw recovery', () => {
+  it('computes screw surface speed from diameter and rpm', () => {
+    // π × 45 × 90 / 60 = 212.0575 mm/s
+    expect(screwSurfaceSpeed(45, 90)).toBeCloseTo((Math.PI * 45 * 90) / 60, 8)
+    expect(screwSurfaceSpeed(undefined, 90)).toBeNull()
+    expect(screwSurfaceSpeed(45, 0)).toBeNull()
+  })
+
+  it('picks the lowest back pressure with range under 1 s and flags surface speed and cooling margin', () => {
+    const res = screwRecovery(
+      {
+        rpm: 120,
+        maxRange: 1,
+        rows: [
+          { backPressure: 40, times: [9.8, 8.2, 9.1] }, // range 1.6
+          { backPressure: 50, times: [8.5, 8.9, 8.2] }, // range 0.7 (< 1)
+          { backPressure: 60, times: [8.6, 8.7, 8.5] }, // range 0.2
+        ],
+      },
+      { ratio: 10, screwDiameter: 50, maxSurfaceSpeed: 300, coolingTime: 9.0 },
+    )
+    expect(res.suggestedBackPressure).toBe(50)
+    expect(res.points[1].plasticPressure).toBe(500)
+    expect(res.meanRecovery).toBeCloseTo((8.5 + 8.9 + 8.2) / 3, 8)
+    // π × 50 × 120 / 60 ≈ 314.16 > 300
+    expect(res.surfaceSpeedOver).toBe(true)
+    // 9.0 - 8.533 ≈ 0.467 < 1 s margin
+    expect(res.tightCooling).toBe(true)
+  })
+
+  it('returns null suggestedBackPressure when no step settles under maxRange', () => {
+    const res = screwRecovery({
+      rpm: 80,
+      rows: [
+        { backPressure: 40, times: [10, 8] },
+        { backPressure: 50, times: [9.5, 8.2] },
+      ],
+    })
+    expect(res.suggestedBackPressure).toBeNull()
+    expect(res.meanRecovery).toBeCloseTo(8.85, 8)
   })
 })

@@ -40,7 +40,7 @@ describe('xlsx', () => {
     const s = demoStudy()
     const sheets = workbook(s)
     const guideNames = sheets.map((x) => x.name).filter((n) => !['Runs', 'Shots', 'Factors', 'Process settings'].includes(n))
-    expect(guideNames).toEqual(['Viscosity curve', 'Cavity balance', 'Pressure drop', 'Process window', 'Gate seal', 'Cooling time'])
+    expect(guideNames).toEqual(['Viscosity curve', 'Cavity balance', 'Pressure drop', 'Process window', 'Gate seal', 'Cooling time', 'Screw recovery'])
     const bytes = buildXlsx(sheets)
     const text = new TextDecoder().decode(bytes)
     expect(bytes[0]).toBe(0x50) // "PK"

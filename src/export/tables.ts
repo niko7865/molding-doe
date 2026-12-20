@@ -1,5 +1,5 @@
 import { GUIDE_STUDIES, maxPressure, pressRatio } from '../guide/info'
-import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
+import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, processWindow, screwRecovery, viscosityCurve } from '../guide/studies'
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
 import { responseUsesShots } from '../study/shots'
@@ -233,6 +233,29 @@ export function guideSheets(study: Study): Sheet[] {
         rows: [
           ['Cooling time (s)', withUnit(g.cooling.label || 'Measurement', cUnit)],
           ...r.points.map((p): Cell[] => [clean(p.time), clean(toDisplay(p.value, g.cooling!.quantity, u))]),
+        ],
+      })
+    }
+  }
+
+  if (g.screwRecovery && !g.screwRecovery.skipped) {
+    const r = screwRecovery(g.screwRecovery, {
+      ratio: pressRatio(study),
+      screwDiameter: study.machine?.screwDiameter,
+      maxSurfaceSpeed: study.material?.maxSurfaceSpeed,
+      coolingTime: g.cooling && !g.cooling.skipped ? coolingTime(g.cooling).shortest ?? undefined : undefined,
+    })
+    if (r.points.length) {
+      out.push({
+        name: 'Screw recovery',
+        rows: [
+          [withUnit('Back pressure', pUnit), 'Mean recovery (s)', 'Range (s)', 'Within limit'],
+          ...r.points.map((pt): Cell[] => [
+            clean(toDisplay(pt.backPressure, 'pressure', u)),
+            clean(pt.mean),
+            clean(pt.range),
+            pt.ok ? 'Yes' : 'No',
+          ]),
         ],
       })
     }

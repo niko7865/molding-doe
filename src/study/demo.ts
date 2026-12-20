@@ -108,6 +108,17 @@ const DEMO_GUIDE: Study['guide'] = {
       [520, 6000, 'sink'],
     ].map(([temp, hold, outcome]) => ({ temp: degF(temp as number), hold: psi(hold as number), outcome: outcome as 'good' | 'short' | 'flash' | 'sink' })),
   },
+  screwRecovery: {
+    rpm: 90,
+    maxRange: 1,
+    settings: Object.fromEntries(Object.entries(setup({ melt: 465, hold: 8000 })).filter(([k]) => k !== 'back')),
+    rows: [
+      { backPressure: psi(600), times: [9.8, 8.2, 9.1] },
+      { backPressure: psi(700), times: [9.3, 8.1, 8.9] },
+      { backPressure: psi(800), times: [8.4, 8.6, 8.5] },
+      { backPressure: psi(900), times: [8.7, 8.8, 8.6] },
+    ],
+  },
 }
 
 const NOISE = { weight: 0.02, dimension: 0.004, flash: 0.35 }
@@ -132,7 +143,7 @@ export function demoStudy(now = new Date()): Study {
     shotVolume: 82,
     projectedArea: 180,
     cycleTime: 24,
-    machine: { name: 'Press 7 (200 ton)', maxInjectionPressure: psi(26000), maxInjectionSpeed: 200, maxShotVolume: 220, clampForce: tons(200), maxScrewRpm: 180 },
+    machine: { name: 'Press 7 (200 ton)', maxInjectionPressure: psi(26000), maxInjectionSpeed: 200, maxShotVolume: 220, clampForce: tons(200), maxScrewRpm: 180, screwDiameter: 45 },
     material: {
       name: 'ABS, general purpose (demo grade)',
       supplier: 'Demo Polymers',
@@ -145,6 +156,7 @@ export function demoStudy(now = new Date()): Study {
       meltFlow: 22,
       shrinkage: { low: 0.4, high: 0.7 },
       maxRegrind: 20,
+      maxSurfaceSpeed: 300,
       notes: 'Desiccant dryer at -40 °F dew point. Melt flow at 220 °C / 10 kg.',
     },
     doe: true,

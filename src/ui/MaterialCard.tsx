@@ -69,7 +69,7 @@ export function MaterialCard({ ws, study }: { ws: Workspace; study: Study }) {
           </div>
           <div className="grid">
             {FIELDS.flatMap((f) => {
-              const quantity = isTemperature(f) ? 'temperature' : 'none'
+              const quantity = f.quantity ?? 'none'
               if ('value' in f)
                 return [
                   <NumberField

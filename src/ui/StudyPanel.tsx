@@ -183,6 +183,8 @@ function guideOptionSummary(entry: Record<string, unknown>, study: Study): strin
   const q = (entry.quantity as Quantity | undefined) ?? 'none'
   if (typeof entry.specLow === 'number') parts.push(`low ${formatValue(entry.specLow, q, study)}`)
   if (typeof entry.specHigh === 'number') parts.push(`high ${formatValue(entry.specHigh, q, study)}`)
+  if (typeof entry.rpm === 'number') parts.push(`${entry.rpm} rpm`)
+  if (typeof entry.maxRange === 'number') parts.push(`max range ${entry.maxRange} s`)
   return parts.join(', ') || 'defaults'
 }
 
@@ -194,6 +196,7 @@ function guideRowPreview(studyKey: string, rows: unknown[], study: Study): strin
     if ('value' in r) return r.value !== null
     if ('pressure' in r) return r.pressure !== null
     if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
+    if ('backPressure' in r) return r.backPressure !== null || (Array.isArray((r as { times?: unknown }).times) && ((r as { times?: unknown[] }).times ?? []).some((v) => v !== null))
     return false
   })
   const count = `${nonEmpty.length} row${nonEmpty.length === 1 ? '' : 's'}`
@@ -223,6 +226,10 @@ function guideRowPreview(studyKey: string, rows: unknown[], study: Study): strin
   if (studyKey === 'window' && typeof first === 'object' && first !== null) {
     const r = first as { temp: number | null; hold: number | null; outcome: string }
     return `${count} (${r.temp !== null ? formatValue(r.temp, 'temperature', study) : '?'}, ${r.hold !== null ? formatValue(r.hold, 'pressure', study) : '?'}: ${r.outcome}…)`
+  }
+  if (studyKey === 'screwRecovery' && typeof first === 'object' && first !== null) {
+    const r = first as { backPressure: number | null }
+    return `${count} (${r.backPressure !== null ? formatValue(r.backPressure, 'pressure', study) : '?'}…)`
   }
   return count
 }
@@ -488,6 +495,14 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
                   onChange={(v) => set({ machine: { ...machine, [f.key]: v !== undefined && v > 0 ? v : undefined } })}
                 />
               ))}
+              <NumberField
+                label="Screw diameter"
+                value={machine.screwDiameter}
+                quantity="length"
+                units={study.units}
+                min={0}
+                onChange={(v) => set({ machine: { ...machine, screwDiameter: v !== undefined && v > 0 ? v : undefined } })}
+              />
             </div>
             <p className="muted small">
               Enter every pressure in this study as the press shows it, including the max injection pressure.{' '}
