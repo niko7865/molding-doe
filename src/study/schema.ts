@@ -103,8 +103,10 @@ export const runSchema = z.object({
   order: z.number().int().positive(),
   /** Factor id → setpoint, metric. */
   settings: z.record(z.string(), z.number()),
-  /** Response id → one value per cavity (or a single value when not per cavity); null = not yet measured. */
+  /** Response id → one value per cavity (or a single value when not per cavity); null = not yet measured. Mean of shotValues when present. */
   results: z.record(z.string(), z.array(z.number().nullable())),
+  /** Optional raw repetitions grid: response id → [shot][cavity]; null = not yet measured. */
+  shotValues: z.record(z.string(), z.array(z.array(z.number().nullable()))).optional(),
   status: z.enum(['pending', 'done', 'aborted']),
   abortReason: z.string().optional(),
   notes: z.string(),
@@ -261,6 +263,10 @@ export const designSpecSchema = z.object({
   alpha: z.enum(['rotatable', 'face-centered']).optional(),
   centerPoints: z.number().int().min(0),
   replicates: z.number().int().min(1),
+  /** Measured shots (repetitions) per run for continuous and rating responses (default 1 when absent). */
+  shotsPerRun: z.number().int().min(1).optional(),
+  /** Shots to collect at each run setting before measuring (advisory on the run sheet). */
+  shotsToCollect: z.number().int().min(1).optional(),
   blocking: z.object({ kind: z.enum(['none', 'replicates', 'confound', 'axial']), blocks: z.number().int().optional() }),
   randomize: z.boolean(),
   seed: z.number().int(),
@@ -292,6 +298,8 @@ export const studySchema = z.object({
   cavities: z.number().int().positive(),
   /** Total shot volume (parts + runner), cm³. Optional, for press shot-capacity check. */
   shotVolume: z.number().positive().optional(),
+  /** Hot runner volume, cm³. Optional, for cycles-between-kept-shots calculation (Johnson eq. 9.1). */
+  hotRunnerVolume: z.number().positive().optional(),
   /** Projected area of cavities + runner at parting line, cm². Optional, for clamp-tonnage check. */
   projectedArea: z.number().positive().optional(),
   /** Cycle time, s. Optional, for melt residence-time check. */

@@ -4,6 +4,7 @@ import { applyDesign, previewDesign, type DesignDraft } from './design'
 import { previewGrowth } from './growth'
 import { factorFromPreset } from './presets'
 import { createStudy, type Run, type Study } from './schema'
+import { setShotValues } from './shots'
 import { fromDisplay } from './units'
 
 // The demo is written in the units the presses show, so it reads in round numbers; storage is metric.
@@ -161,6 +162,8 @@ export function demoStudy(now = new Date()): Study {
     generators: ['D=ABC'],
     centerPoints: 3,
     replicates: 1,
+    shotsPerRun: 3,
+    shotsToCollect: 5,
     blocking: { kind: 'none' },
     randomize: true,
     seed: 4471,
@@ -173,16 +176,19 @@ export function demoStudy(now = new Date()): Study {
     if (r.status !== 'pending') return r
     const x = r.coded!
     const cavities = [0, 1]
-    return {
+    const shots = [0, 1, 2]
+    let next: Run = {
       ...r,
       status: 'done',
-      results: {
-        weight: cavities.map((c) => round(DEMO_MODEL.weight(x, c) + dayShift(r) + NOISE.weight * normal(random), 0.01)),
-        dimension: cavities.map((c) => round(DEMO_MODEL.dimension(x, c) + NOISE.dimension * normal(random), 0.001)),
-        flash: [Math.min(5, Math.max(1, Math.round(DEMO_MODEL.flash(x) + NOISE.flash * normal(random))))],
-      },
       notes: r.order === 1 ? 'Purged 10 shots after material change before collecting.' : r.order === 9 ? 'Short shot on first shot after the change; discarded.' : '',
     }
+    const weightGrid = shots.map(() => cavities.map((c) => round(DEMO_MODEL.weight(x, c) + dayShift(r) + NOISE.weight * normal(random), 0.01)))
+    const dimGrid = shots.map(() => cavities.map((c) => round(DEMO_MODEL.dimension(x, c) + NOISE.dimension * normal(random), 0.001)))
+    const flashGrid = shots.map(() => [Math.min(5, Math.max(1, Math.round(DEMO_MODEL.flash(x) + NOISE.flash * normal(random))))])
+    next = setShotValues(next, 'weight', weightGrid, 2)
+    next = setShotValues(next, 'dimension', dimGrid, 2)
+    next = setShotValues(next, 'flash', flashGrid, 1)
+    return next
   }
   s.runs = s.runs.map(measure)
   // Stage 2: the center points showed curvature and D was aliased with ABC, so fold over…

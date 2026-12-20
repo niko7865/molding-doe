@@ -177,7 +177,11 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
   const [created, setCreated] = useState<{ key: string; count: number; replaced: boolean } | null>(null)
   if (draftK !== k) {
     setDraftK(k)
-    setDraft((d) => (choiceKey(d, k) ? d : { ...defaultDraft(k), centerPoints: d.centerPoints, replicates: d.replicates, randomize: d.randomize, seed: d.seed }))
+    setDraft((d) =>
+      choiceKey(d, k)
+        ? d
+        : { ...defaultDraft(k), centerPoints: d.centerPoints, replicates: d.replicates, shotsPerRun: d.shotsPerRun, shotsToCollect: d.shotsToCollect, randomize: d.randomize, seed: d.seed },
+    )
   }
   const set = (p: Partial<DesignDraft>) => setDraft((d) => ({ ...d, ...p }))
   const draftSignature = JSON.stringify({
@@ -187,6 +191,8 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
     alpha: draft.alpha,
     centerPoints: draft.centerPoints,
     replicates: draft.replicates,
+    shotsPerRun: draft.shotsPerRun ?? 1,
+    shotsToCollect: draft.shotsToCollect,
     blocking: draft.blocking,
     randomize: draft.randomize,
     seed: draft.seed,
@@ -255,6 +261,16 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
       <div className="grid">
         <NumberField label="Center points per block" value={draft.centerPoints} quantity="none" units="metric" min={0} integer onChange={(v) => v !== undefined && v >= 0 && set({ centerPoints: Math.round(v) })} />
         <NumberField label="Replicates" value={draft.replicates} quantity="none" units="metric" min={1} integer onChange={(v) => v !== undefined && v >= 1 && set({ replicates: Math.round(v) })} />
+        <NumberField label="Shots per run" value={draft.shotsPerRun ?? 1} quantity="none" units="metric" min={1} integer onChange={(v) => v !== undefined && v >= 1 && set({ shotsPerRun: Math.round(v) })} />
+        <NumberField
+          label="Shots to collect"
+          value={draft.shotsToCollect ?? Math.max(draft.shotsPerRun ?? 1, 5)}
+          quantity="none"
+          units="metric"
+          min={1}
+          integer
+          onChange={(v) => v !== undefined && v >= 1 && set({ shotsToCollect: Math.round(v) })}
+        />
         <label className="field">
           <span>Blocks</span>
           <select value={draft.blocking.kind} onChange={(e) => set({ blocking: { kind: e.target.value as DesignDraft['blocking']['kind'], blocks: e.target.value === 'confound' ? 2 : undefined } })}>

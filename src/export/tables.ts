@@ -2,6 +2,7 @@ import { GUIDE_STUDIES, maxPressure, pressRatio } from '../guide/info'
 import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
+import { responseUsesShots } from '../study/shots'
 import { toDisplay, unitLabel } from '../study/units'
 import type { Cell, Sheet } from './xlsx'
 
@@ -240,11 +241,40 @@ export function guideSheets(study: Study): Sheet[] {
   return out
 }
 
+export function shotsTable(study: Study): Cell[][] {
+  const runs = [...study.runs].sort((a, b) => a.order - b.order)
+  const shotResponses = study.responses.filter(responseUsesShots)
+  const hasAny = runs.some((r) => shotResponses.some((resp) => (r.shotValues?.[resp.id]?.length ?? 0) > 0))
+  if (!hasAny) return []
+  const header: Cell[] = ['Run order', 'Shot', ...shotResponses.flatMap((r) => responseColumns(r, study))]
+  const rows: Cell[][] = []
+  for (const r of runs) {
+    const nShots = Math.max(0, ...shotResponses.map((resp) => r.shotValues?.[resp.id]?.length ?? 0))
+    for (let s = 0; s < nShots; s++) {
+      rows.push([
+        r.order,
+        s + 1,
+        ...shotResponses.flatMap((resp) => {
+          const row = r.shotValues?.[resp.id]?.[s] ?? []
+          const width = responseColumns(resp, study).length
+          return Array.from({ length: width }, (_, i) => {
+            const v = row[i]
+            return v === null || v === undefined ? null : resp.kind === 'continuous' ? clean(toDisplay(v, resp.quantity, study.units)) : v
+          })
+        }),
+      ])
+    }
+  }
+  return [header, ...rows]
+}
+
 export function workbook(study: Study): Sheet[] {
   const settings = settingsSheet(study)
   const doe = doeEnabled(study)
+  const shots = doe ? shotsTable(study) : []
   return [
     ...(doe && study.runs.length ? [{ name: 'Runs', rows: runTable(study) }] : []),
+    ...(shots.length ? [{ name: 'Shots', rows: shots }] : []),
     ...(doe && study.factors.length ? [{ name: 'Factors', rows: factorTable(study) }] : []),
     ...(settings.length ? [{ name: 'Process settings', rows: settings }] : []),
     ...guideSheets(study),

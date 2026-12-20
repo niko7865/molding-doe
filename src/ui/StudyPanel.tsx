@@ -160,6 +160,12 @@ function conflictLabel(c: Conflict, study: Study): string {
     const cavity = study.cavities > 1 ? `, cavity ${c.cavity + 1}` : ''
     return `${run}, ${response}${cavity}`
   }
+  if (c.field === 'shotValue') {
+    const resp = study.responses.find((r) => r.id === c.responseId)
+    const response = resp?.name ?? c.responseId
+    const cavity = resp?.perCavity && study.cavities > 1 ? `, cavity ${c.cavity + 1}` : ''
+    return `${run}, ${response}, shot ${c.shot + 1}${cavity}`
+  }
   return `${run}, ${c.field}`
 }
 
@@ -275,7 +281,7 @@ function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): stri
     return `${Number(toDisplay(c[side], q, study.units).toPrecision(6))}${unit ? ' ' + unit : ''}`
   }
   const v = c[side]
-  if (c.field !== 'result' || typeof v !== 'number') return String(v) || '(empty)'
+  if ((c.field !== 'result' && c.field !== 'shotValue') || typeof v !== 'number') return String(v) || '(empty)'
   const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
   const unit = unitLabel(q, study.units)
   return `${Number(toDisplay(v, q, study.units).toPrecision(6))}${unit ? ' ' + unit : ''}`
@@ -387,6 +393,14 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
             units={study.units}
             min={0}
             onChange={(v) => set({ shotVolume: v !== undefined && v > 0 ? v : undefined })}
+          />
+          <NumberField
+            label={study.guide?.gateSeal?.gate === 'hot' ? 'Hot runner volume (hot runner gate)' : 'Hot runner volume (optional)'}
+            value={study.hotRunnerVolume}
+            quantity="volume"
+            units={study.units}
+            min={0}
+            onChange={(v) => set({ hotRunnerVolume: v !== undefined && v > 0 ? v : undefined })}
           />
           <NumberField
             label="Projected area (cavities + runner)"

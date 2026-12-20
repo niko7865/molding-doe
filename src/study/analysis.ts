@@ -29,14 +29,15 @@ import {
   type Term,
 } from '../stats'
 import type { Response, Run, SeriesSettings, Study } from './schema'
+import { effectiveShotsPerRun, responseUsesShots, withinRunSd } from './shots'
 import { toDisplay, type Quantity } from './units'
 
-/** One analyzable column: a response, or a per-cavity summary of one. */
+/** One analyzable column: a response, or a per-cavity / within-run summary of one. */
 export interface Series {
   key: string
   label: string
   responseId: string
-  stat: 'value' | 'mean' | 'sd' | 'cavity'
+  stat: 'value' | 'mean' | 'sd' | 'shotSd' | 'cavity'
   cavity?: number
   /** Unit of the analyzed values (stored metric; analyzed in the study's display units). Fractions and ratings have none. */
   quantity: Quantity
@@ -45,22 +46,30 @@ export interface Series {
 
 export function seriesList(study: Study): Series[] {
   const out: Series[] = []
+  const hasShots = effectiveShotsPerRun(study) > 1 || study.runs.some((r) => r.shotValues && Object.keys(r.shotValues).length > 0)
   for (const r of study.responses) {
     const quantity: Quantity = r.kind === 'continuous' ? r.quantity : 'none'
     const base = { responseId: r.id, quantity, kind: r.kind }
     const what = r.kind === 'passfail' ? `${r.name} (fraction defective)` : r.name
     if (!r.perCavity || study.cavities === 1) {
       out.push({ ...base, key: `${r.id}:value`, label: what, stat: 'value' })
+      if (hasShots && responseUsesShots(r)) {
+        out.push({ ...base, key: `${r.id}:shotSd`, label: `${what}, shot-to-shot SD`, stat: 'shotSd' })
+      }
       continue
     }
     out.push({ ...base, key: `${r.id}:mean`, label: `${what}, cavity mean`, stat: 'mean' })
     out.push({ ...base, key: `${r.id}:sd`, label: `${what}, spread across cavities (SD)`, stat: 'sd' })
+    if (hasShots && responseUsesShots(r)) {
+      out.push({ ...base, key: `${r.id}:shotSd`, label: `${what}, shot-to-shot SD`, stat: 'shotSd' })
+    }
     for (let c = 0; c < study.cavities; c++) out.push({ ...base, key: `${r.id}:c${c + 1}`, label: `${what}, cavity ${c + 1}`, stat: 'cavity', cavity: c })
   }
   return out
 }
 
 export function seriesValue(run: Run, series: Series, response: Response): number | null {
+  if (series.stat === 'shotSd') return withinRunSd(run.shotValues?.[response.id])
   const raw = run.results[response.id] ?? []
   const values = response.kind === 'passfail' ? raw.map((v) => (v === null ? null : fractionDefective(v, response.shots ?? 1))) : raw
   switch (series.stat) {

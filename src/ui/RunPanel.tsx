@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { createCustomRun, defaultCustomBlock, designIsStale } from '../study/design'
 import { checkMachineLimits } from '../study/presets'
 import type { Response, Run, Study } from '../study/schema'
-import { unitLabel } from '../study/units'
+import { cyclesBetweenShots, discardGuidance, effectiveShotsPerRun, meansFromShotGrid, responseUsesShots, setShotValues, withinRunSd } from '../study/shots'
+import { toDisplay, unitLabel } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
+import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
@@ -20,7 +22,11 @@ function updateRun(ws: Workspace, id: string, patch: Partial<Run>) {
 }
 
 function missingValues(run: Run, study: Study): number {
-  return study.responses.reduce((n, resp) => n + (run.results[resp.id] ?? []).filter((v) => v === null).length, 0)
+  return study.responses.reduce((n, resp) => {
+    const grid = responseUsesShots(resp) ? run.shotValues?.[resp.id] : undefined
+    if (grid) return n + grid.reduce((acc, row) => acc + row.filter((v) => v === null).length, 0)
+    return n + (run.results[resp.id] ?? []).filter((v) => v === null).length
+  }, 0)
 }
 
 function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: string) => void; onAddCustom?: () => void }) {
@@ -31,6 +37,9 @@ function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: s
   const done = runs.filter((r) => r.status === 'done').length
   const [printed] = useState(() => new Date().toLocaleDateString())
   const canAddCustom = Boolean(study.design) && !designIsStale(study)
+  const shotsPerRun = effectiveShotsPerRun(study)
+  const shotsToCollect = study.design?.shotsToCollect
+  const freshCycles = cyclesBetweenShots(study)
   return (
     <section className="card sheet">
       <div className="row spread">
@@ -49,6 +58,12 @@ function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: s
           </button>
         </div>
       </div>
+      {(shotsPerRun > 1 || shotsToCollect !== undefined) && (
+        <p className="muted small">
+          {shotsToCollect !== undefined ? `Collect ${shotsToCollect} shots, measure ${shotsPerRun} per run.` : `Measure ${shotsPerRun} shots per run.`}
+          {freshCycles !== null ? ` For fresh melt between kept shots, leave ${freshCycles} cycles (Johnson eq. 9.1).` : ''}
+        </p>
+      )}
       <p className="print-only">
         {study.name}
         {study.machine?.name ? ` · ${study.machine.name}` : ''} · printed {printed}
@@ -68,35 +83,40 @@ function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: s
                   {f.hardToChange && <span className="tag">HTC</span>}
                 </th>
               ))}
+              <th>Discard</th>
               <th className="no-print">Status</th>
               <th className="print-only">Results</th>
             </tr>
           </thead>
           <tbody>
-            {runs.map((r) => (
-              <tr key={r.id} className={r.archived ? `${r.status} archived` : r.status}>
-                <td>
-                  <button className="link no-print" onClick={() => onOpen(r.id)}>
-                    {r.order}
-                  </button>
-                  <span className="print-only">{r.order}</span>
-                  {r.kind === 'custom' && <span className="tag">Custom</span>}
-                </td>
-                {stages && <td>{r.stage ?? 1}</td>}
-                {blocks && <td>{r.block}</td>}
-                {plots && <td>{r.wholePlot}</td>}
-                {study.factors.map((f) => (
-                  <td key={f.id} className="num">
-                    {r.settings[f.id] === undefined ? '–' : formatValue(r.settings[f.id], f.quantity, study, false)}
+            {runs.map((r, i) => {
+              const discard = discardGuidance(study, r, i > 0 ? runs[i - 1] : null)
+              return (
+                <tr key={r.id} className={r.archived ? `${r.status} archived` : r.status}>
+                  <td>
+                    <button className="link no-print" onClick={() => onOpen(r.id)}>
+                      {r.order}
+                    </button>
+                    <span className="print-only">{r.order}</span>
+                    {r.kind === 'custom' && <span className="tag">Custom</span>}
                   </td>
-                ))}
-                <td className="no-print">
-                  {STATUS_LABEL[r.status]}
-                  {r.archived && <span className="tag">Earlier region</span>}
-                </td>
-                <td className="print-only write-in" />
-              </tr>
-            ))}
+                  {stages && <td>{r.stage ?? 1}</td>}
+                  {blocks && <td>{r.block}</td>}
+                  {plots && <td>{r.wholePlot}</td>}
+                  {study.factors.map((f) => (
+                    <td key={f.id} className="num">
+                      {r.settings[f.id] === undefined ? '–' : formatValue(r.settings[f.id], f.quantity, study, false)}
+                    </td>
+                  ))}
+                  <td className="small">{discard.label}</td>
+                  <td className="no-print">
+                    {STATUS_LABEL[r.status]}
+                    {r.archived && <span className="tag">Earlier region</span>}
+                  </td>
+                  <td className="print-only write-in" />
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
@@ -106,6 +126,103 @@ function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: s
 
 function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp: Response; ws: Workspace }) {
   const values = run.results[resp.id] ?? []
+  const nCav = values.length || (resp.perCavity ? study.cavities : 1)
+  const useGrid = responseUsesShots(resp) && (effectiveShotsPerRun(study) > 1 || Boolean(run.shotValues?.[resp.id]))
+
+  if (useGrid) {
+    const grid =
+      run.shotValues?.[resp.id] ??
+      Array.from({ length: effectiveShotsPerRun(study) }, (_, s) => Array.from({ length: nCav }, (_, c) => (s === 0 ? (values[c] ?? null) : null)))
+    const setCell = (shot: number, cav: number, v: number | undefined) => {
+      const nextGrid = grid.map((row, s) => {
+        const padded = Array.from({ length: nCav }, (_, c) => row[c] ?? null)
+        if (s === shot) padded[cav] = v === undefined ? null : v
+        return padded
+      })
+      const updated = setShotValues(run, resp.id, nextGrid, nCav)
+      updateRun(ws, run.id, { shotValues: updated.shotValues, results: updated.results })
+    }
+    const addShot = () => {
+      const nextGrid = [...grid, Array.from({ length: nCav }, () => null)]
+      const updated = setShotValues(run, resp.id, nextGrid, nCav)
+      updateRun(ws, run.id, { shotValues: updated.shotValues, results: updated.results })
+    }
+    const means = meansFromShotGrid(grid, nCav)
+    const sd = withinRunSd(grid)
+    const q = resp.kind === 'continuous' ? resp.quantity : 'none'
+    const unit = unitLabel(q, study.units)
+    const showVal = (v: number | null) => (v === null ? '–' : fmt(toDisplay(v, q, study.units)))
+    const showSd = (v: number | null) => (v === null ? '–' : fmt(toDisplay(v, q, study.units) - toDisplay(0, q, study.units)))
+
+    return (
+      <fieldset className="response">
+        <legend>
+          {resp.name}
+          {unit && <span className="muted small"> ({unit})</span>}
+          {resp.kind === 'rating' && <span className="muted small"> · 1 (none) to 5 (severe)</span>}
+        </legend>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Shot</th>
+                {Array.from({ length: nCav }, (_, c) => (
+                  <th key={c}>{nCav > 1 ? `Cavity ${c + 1}` : resp.name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {grid.map((row, s) => (
+                <tr key={s}>
+                  <td>Shot {s + 1}</td>
+                  {Array.from({ length: nCav }, (_, c) => {
+                    const v = row[c] ?? null
+                    return (
+                      <td key={c}>
+                        {resp.kind === 'rating' ? (
+                          <div className="segmented">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <button key={n} className={v === n ? 'active' : ''} aria-pressed={v === n} onClick={() => setCell(s, c, v === n ? undefined : n)}>
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <NumberField label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`} value={v ?? undefined} quantity={q} units={study.units} min={0} onChange={(x) => setCell(s, c, x)} />
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>Mean</th>
+                {means.map((m, c) => (
+                  <td key={c} className="num">
+                    {showVal(m)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th>Shot SD</th>
+                <td colSpan={nCav} className="num">
+                  {showSd(sd)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div className="row">
+          <button type="button" className="btn" onClick={addShot}>
+            + Add shot
+          </button>
+        </div>
+      </fieldset>
+    )
+  }
+
   const set = (i: number, v: number | undefined) => {
     const next = [...values]
     next[i] = v === undefined ? null : v
@@ -222,7 +339,15 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
         <button className="link" onClick={() => setShots((s) => ({ ...s, [run.id]: 0 }))}>
           Reset
         </button>
-        <span className="muted small">Let the process stabilize before collecting parts, especially after a hard-to-change factor moves.</span>
+        <span className="muted small">
+          Discard: <strong>{discardGuidance(study, run, prev).label}</strong>.
+          {study.design?.shotsToCollect !== undefined
+            ? ` Collect ${study.design.shotsToCollect}, measure ${effectiveShotsPerRun(study)}.`
+            : effectiveShotsPerRun(study) > 1
+              ? ` Measure ${effectiveShotsPerRun(study)} shots.`
+              : ''}
+          {cyclesBetweenShots(study) !== null ? ` Leave ${cyclesBetweenShots(study)} cycles between kept shots for fresh melt.` : ''}
+        </span>
       </div>
 
       {study.responses.length === 0 && <p className="muted">No responses defined. Add them on the Design tab.</p>}

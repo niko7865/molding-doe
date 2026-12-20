@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MergeError, mergeStudies, resolveConflict } from './merge'
 import type { Run, Study } from './schema'
+import { setShotValues } from './shots'
 import { makeTestStudy } from './testStudy'
 
 function withRun(study: Study, id: string, change: Partial<Run>): Study {
@@ -247,5 +248,57 @@ describe('mergeStudies', () => {
     const resolvedSeries = resolveConflict(merged, conflicts[1], 'theirs')
     expect(resolvedSeries.guide?.balance?.rows).toEqual([[10, 9.5]])
     expect(resolvedSeries.guide?.balance?.series).toEqual([{ fill: 20, weights: [2.1, 1.9] }])
+  })
+
+  it('merges shotValues cell by cell and keeps run.results synced as per-cavity means', () => {
+    const base = makeTestStudy()
+    const mine = {
+      ...base,
+      runs: base.runs.map((r) =>
+        r.id === 'r1'
+          ? setShotValues(
+              r,
+              'weight',
+              [
+                [10, 20],
+                [12, null],
+              ],
+              2,
+            )
+          : r,
+      ),
+    }
+    const theirs = {
+      ...base,
+      runs: base.runs.map((r) =>
+        r.id === 'r1'
+          ? setShotValues(
+              r,
+              'weight',
+              [
+                [10, 21],
+                [12, 24],
+              ],
+              2,
+            )
+          : r,
+      ),
+    }
+    const { merged, conflicts, filled } = mergeStudies(mine, theirs)
+    expect(filled).toBe(1)
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0]).toMatchObject({ field: 'shotValue', runId: 'r1', responseId: 'weight', shot: 0, cavity: 1, mine: 20, theirs: 21 })
+    expect(merged.runs[0].shotValues?.weight).toEqual([
+      [10, 20],
+      [12, 24],
+    ])
+    expect(merged.runs[0].results.weight).toEqual([11, 22])
+
+    const resolved = resolveConflict(merged, conflicts[0], 'theirs')
+    expect(resolved.runs[0].shotValues?.weight).toEqual([
+      [10, 21],
+      [12, 24],
+    ])
+    expect(resolved.runs[0].results.weight).toEqual([11, 22.5])
   })
 })

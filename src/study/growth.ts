@@ -1,8 +1,9 @@
 import { buildDesign, fromCoded, generatorWord, LETTERS, toCoded, wordLength, type AlphaKind, type BaseDesign, type DesignPoint } from '../stats'
 import { decode } from './analysis'
-import { baseDesignFor, designIsStale, emptyResults, type DesignDraft } from './design'
+import { baseDesignFor, designIsStale, emptyResults, emptyShotValues, type DesignDraft } from './design'
 import { checkMachineLimits, type LimitViolation } from './presets'
 import { newId, type DesignSpec, type Factor, type Run, type Study } from './schema'
+import { effectiveShotsPerRun } from './shots'
 import { deltaToDisplay, fromDisplay, toDisplay, type Quantity, type UnitSystem } from './units'
 
 /**
@@ -122,21 +123,26 @@ function stageRuns(study: Study, base: BaseDesign, opts: GrowthOptions, now: Dat
   const plot = max((r) => r.wholePlot)
   const block = Math.max(1, ...study.runs.map((r) => r.block ?? 1)) + 1
   const stage = stagesOf(study).length + 1
-  return built.runs.map((r) => ({
-    id: newId(),
-    order: order + r.order,
-    std: std + r.std,
-    coded: r.coded,
-    kind: r.kind,
-    block,
-    stage,
-    wholePlot: r.wholePlot === undefined ? undefined : plot + r.wholePlot,
-    settings: Object.fromEntries(factors.map((f, j) => [f.id, fromCoded(r.coded[j], f.low, f.high)])),
-    results: emptyResults(study),
-    status: 'pending',
-    notes: '',
-    updatedAt: now.toISOString(),
-  }))
+  const shotsPerRun = effectiveShotsPerRun(study)
+  return built.runs.map((r) => {
+    const shotValues = emptyShotValues(study, shotsPerRun)
+    return {
+      id: newId(),
+      order: order + r.order,
+      std: std + r.std,
+      coded: r.coded,
+      kind: r.kind,
+      block,
+      stage,
+      wholePlot: r.wholePlot === undefined ? undefined : plot + r.wholePlot,
+      settings: Object.fromEntries(factors.map((f, j) => [f.id, fromCoded(r.coded[j], f.low, f.high)])),
+      results: emptyResults(study),
+      ...(shotValues ? { shotValues } : {}),
+      status: 'pending',
+      notes: '',
+      updatedAt: now.toISOString(),
+    }
+  })
 }
 
 function withStage(study: Study, kind: GrowthKind, added: Run[], spec: Partial<DesignSpec>, now: Date, note?: string): Study {

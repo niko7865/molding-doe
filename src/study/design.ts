@@ -16,6 +16,7 @@ import {
 } from '../stats'
 import { checkMachineLimits, type LimitViolation } from './presets'
 import { newId, type DesignSpec, type Run, type Study } from './schema'
+import { effectiveShotsPerRun, meansFromShotGrid, responseUsesShots } from './shots'
 
 export type DesignDraft = Omit<DesignSpec, 'factorIds' | 'createdAt'>
 
@@ -84,6 +85,8 @@ export function defaultDraft(k: number): DesignDraft {
     ...(pick?.draft ?? { type: 'full-factorial' }),
     centerPoints: 3,
     replicates: 1,
+    shotsPerRun: 3,
+    shotsToCollect: 5,
     blocking: { kind: 'none' },
     randomize: true,
     seed: newSeed(),
@@ -118,6 +121,17 @@ export function emptyResults(study: Study): Run['results'] {
   return Object.fromEntries(study.responses.map((r) => [r.id, new Array(r.perCavity ? study.cavities : 1).fill(null)]))
 }
 
+export function emptyShotValues(study: Study, shotsPerRun: number): Run['shotValues'] | undefined {
+  if (shotsPerRun <= 1) return undefined
+  const entries = study.responses
+    .filter(responseUsesShots)
+    .map((r) => {
+      const cols = r.perCavity ? study.cavities : 1
+      return [r.id, Array.from({ length: shotsPerRun }, () => new Array(cols).fill(null))]
+    })
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined
+}
+
 /** The runs a draft would produce, with actual setpoints, checked against the press. */
 export function previewDesign(study: Study, draft: DesignDraft, now = new Date()): DesignPreview {
   const factors = study.factors
@@ -132,20 +146,25 @@ export function previewDesign(study: Study, draft: DesignDraft, now = new Date()
     hardToChange: factors.flatMap((f, j) => (f.hardToChange ? [j] : [])),
   })
   const ts = now.toISOString()
-  const runs: Run[] = built.runs.map((r) => ({
-    id: newId(),
-    order: r.order,
-    std: r.std,
-    coded: r.coded,
-    kind: r.kind,
-    block: r.block,
-    wholePlot: r.wholePlot,
-    settings: Object.fromEntries(factors.map((f, j) => [f.id, fromCoded(r.coded[j], f.low, f.high)])),
-    results: emptyResults(study),
-    status: 'pending',
-    notes: '',
-    updatedAt: ts,
-  }))
+  const shotsPerRun = draft.shotsPerRun ?? 1
+  const runs: Run[] = built.runs.map((r) => {
+    const shotValues = emptyShotValues(study, shotsPerRun)
+    return {
+      id: newId(),
+      order: r.order,
+      std: r.std,
+      coded: r.coded,
+      kind: r.kind,
+      block: r.block,
+      wholePlot: r.wholePlot,
+      settings: Object.fromEntries(factors.map((f, j) => [f.id, fromCoded(r.coded[j], f.low, f.high)])),
+      results: emptyResults(study),
+      ...(shotValues ? { shotValues } : {}),
+      status: 'pending',
+      notes: '',
+      updatedAt: ts,
+    }
+  })
   const violations = runs
     .map((r) => ({ order: r.order, items: checkMachineLimits(factors, r.settings, study.machine, study.projectedArea) }))
     .filter((v) => v.items.length > 0)
@@ -183,6 +202,7 @@ export function createCustomRun(
   const block = opts.block ?? defaultCustomBlock(study)
   const hasHtc = factors.some((f) => f.hardToChange) || study.runs.some((r) => r.wholePlot !== undefined)
   const wholePlot = hasHtc ? (opts.wholePlot ?? Math.max(0, ...study.runs.map((r) => r.wholePlot ?? 0)) + 1) : undefined
+  const shotValues = emptyShotValues(study, effectiveShotsPerRun(study))
   return {
     id: newId(),
     order,
@@ -192,6 +212,7 @@ export function createCustomRun(
     wholePlot,
     settings: Object.fromEntries(factors.map((f) => [f.id, settings[f.id]])),
     results: emptyResults(study),
+    ...(shotValues ? { shotValues } : {}),
     status: 'pending',
     notes: opts.notes ?? '',
     updatedAt: now.toISOString(),
@@ -213,14 +234,37 @@ export function designIsStale(study: Study): boolean {
  * new responses, drops removed ones, and pads or trims per-cavity values. Existing values are kept.
  */
 export function syncResults(study: Study): Study {
+  const shotsPerRun = effectiveShotsPerRun(study)
   const runs = study.runs.map((r) => {
     const results: Run['results'] = {}
+    const shotValues: NonNullable<Run['shotValues']> = {}
+    let hasShots = false
     for (const resp of study.responses) {
       const size = resp.perCavity ? study.cavities : 1
       const old = r.results[resp.id] ?? []
-      results[resp.id] = Array.from({ length: size }, (_, i) => old[i] ?? null)
+      const existingGrid = responseUsesShots(resp) ? r.shotValues?.[resp.id] : undefined
+      if (existingGrid) {
+        const gridHasValues = existingGrid.some((row) => row.some((v) => v !== null))
+        const oldHasValues = old.some((v) => v !== null)
+        const syncedGrid = existingGrid.map((row, sIdx) =>
+          Array.from({ length: size }, (_, i) => (!gridHasValues && oldHasValues && sIdx === 0 ? (old[i] ?? null) : (row[i] ?? null))),
+        )
+        shotValues[resp.id] = syncedGrid
+        results[resp.id] = meansFromShotGrid(syncedGrid, size)
+        hasShots = true
+      } else if (responseUsesShots(resp) && shotsPerRun > 1) {
+        const syncedGrid = Array.from({ length: shotsPerRun }, (_, sIdx) =>
+          Array.from({ length: size }, (_, c) => (sIdx === 0 ? (old[c] ?? null) : null)),
+        )
+        shotValues[resp.id] = syncedGrid
+        results[resp.id] = meansFromShotGrid(syncedGrid, size)
+        hasShots = true
+      } else {
+        results[resp.id] = Array.from({ length: size }, (_, i) => old[i] ?? null)
+      }
     }
-    return { ...r, results }
+    const { shotValues: _oldShots, ...rest } = r
+    return hasShots ? { ...rest, results, shotValues } : { ...rest, results }
   })
   return { ...study, runs }
 }
@@ -242,6 +286,7 @@ export function describeDesign(study: Study): string {
   const extras = [
     d.centerPoints && !d.stages ? `${d.centerPoints} center point${d.centerPoints === 1 ? '' : 's'}` : '',
     d.replicates > 1 ? `${d.replicates} replicates` : '',
+    (d.shotsPerRun ?? 1) > 1 ? `${d.shotsPerRun} shots/run` : '',
     d.blocking.kind !== 'none' ? `${new Set(study.runs.map((r) => r.block ?? 1)).size} blocks` : '',
   ].filter(Boolean)
   const stages = d.stages && d.stages.length > 1 ? `, built in ${d.stages.length} stages` : ''

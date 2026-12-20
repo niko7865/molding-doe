@@ -1,6 +1,7 @@
 import type { GuideKey } from '../guide/studies'
 import type { CustomSetting, Guide, Run, Study } from './schema'
 import { GUIDE_ORDER } from './settings'
+import { meansFromShotGrid, setShotValues } from './shots'
 
 export type GuideConflictPart = 'rows' | 'series' | 'packHold' | 'notes' | 'skipped' | 'setting' | 'customSettings' | 'options'
 
@@ -10,6 +11,7 @@ export type GuideConflictPart = 'rows' | 'series' | 'packHold' | 'notes' | 'skip
  */
 export type Conflict =
   | { runId: string; runOrder: number; field: 'result'; responseId: string; cavity: number; mine: number; theirs: number }
+  | { runId: string; runOrder: number; field: 'shotValue'; responseId: string; shot: number; cavity: number; mine: number; theirs: number }
   | { runId: string; runOrder: number; field: 'status'; mine: Run['status']; theirs: Run['status']; theirsAbortReason?: string }
   | { runId: string; runOrder: number; field: 'notes'; mine: string; theirs: string }
   | { field: 'guide'; studyKey: GuideKey; part: GuideConflictPart; settingKey?: string; mine: NonNullable<Guide[GuideKey]>; theirs: NonNullable<Guide[GuideKey]> }
@@ -226,7 +228,38 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
     if (!other) return run
     let changed = false
     const results: Run['results'] = {}
+    const shotValues: NonNullable<Run['shotValues']> = { ...(run.shotValues ?? {}) }
+    let hasShots = Boolean(run.shotValues && Object.keys(run.shotValues).length > 0)
     for (const [responseId, values] of Object.entries(run.results)) {
+      const myGrid = run.shotValues?.[responseId]
+      const theirGrid = other.shotValues?.[responseId]
+      if (myGrid || theirGrid) {
+        hasShots = true
+        const nShots = Math.max(myGrid?.length ?? 0, theirGrid?.length ?? 0)
+        const nCav = values.length
+        const mergedGrid: (number | null)[][] = []
+        for (let shot = 0; shot < nShots; shot++) {
+          const row: (number | null)[] = []
+          for (let cavity = 0; cavity < nCav; cavity++) {
+            const v = myGrid?.[shot]?.[cavity] ?? null
+            const o = theirGrid?.[shot]?.[cavity] ?? null
+            if (o === null || sameNum(v, o)) {
+              row.push(v)
+            } else if (v === null) {
+              filled++
+              changed = true
+              row.push(o)
+            } else {
+              conflicts.push({ runId: run.id, runOrder: run.order, field: 'shotValue', responseId, shot, cavity, mine: v, theirs: o })
+              row.push(v)
+            }
+          }
+          mergedGrid.push(row)
+        }
+        shotValues[responseId] = mergedGrid
+        results[responseId] = meansFromShotGrid(mergedGrid, nCav)
+        continue
+      }
       const otherValues = other.results[responseId] ?? []
       results[responseId] = values.map((v, cavity) => {
         const o = otherValues[cavity] ?? null
@@ -263,9 +296,10 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
       }
     }
 
-    if (!changed) return { ...run, results }
+    const withShots = hasShots ? { shotValues } : {}
+    if (!changed) return { ...run, results, ...withShots }
     const updatedAt = other.updatedAt > run.updatedAt ? other.updatedAt : run.updatedAt
-    return { ...run, results, status, abortReason, notes, updatedAt }
+    return { ...run, results, ...withShots, status, abortReason, notes, updatedAt }
   })
 
   // Merge scientific molding studies granularly by part (rows, settings, notes, options).
@@ -387,6 +421,17 @@ export function resolveConflict(study: Study, conflict: Conflict, pick: 'mine' |
           const values = [...run.results[conflict.responseId]]
           values[conflict.cavity] = conflict.theirs
           return { ...run, results: { ...run.results, [conflict.responseId]: values } }
+        }
+        case 'shotValue': {
+          const nCav = run.results[conflict.responseId]?.length ?? study.cavities
+          const existing = run.shotValues?.[conflict.responseId] ?? []
+          const nShots = Math.max(existing.length, conflict.shot + 1)
+          const grid = Array.from({ length: nShots }, (_, s) => {
+            const row = Array.from({ length: nCav }, (_, c) => existing[s]?.[c] ?? null)
+            if (s === conflict.shot) row[conflict.cavity] = conflict.theirs
+            return row
+          })
+          return setShotValues(run, conflict.responseId, grid, nCav)
         }
         case 'status':
           return { ...run, status: conflict.theirs, abortReason: conflict.theirsAbortReason }

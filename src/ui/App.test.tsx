@@ -110,8 +110,8 @@ describe('App UI integration', () => {
 
     // Opens the new custom run in RunMode; enter cavity weights and finish.
     expect(screen.getByText(/Custom run · To do/)).toBeTruthy()
-    const [weightCav1] = screen.getAllByLabelText(/Cavity 1/)
-    const [weightCav2] = screen.getAllByLabelText(/Cavity 2/)
+    const [weightCav1] = screen.getAllByLabelText(/Shot 1 cavity 1/)
+    const [weightCav2] = screen.getAllByLabelText(/Shot 1 cavity 2/)
     fireEvent.change(weightCav1, { target: { value: '38.2' } })
     fireEvent.change(weightCav2, { target: { value: '38.1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Done, next run' }))

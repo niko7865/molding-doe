@@ -39,7 +39,7 @@ describe('xlsx', () => {
   it('writes a zip with the workbook parts and molding study sheets', () => {
     const s = demoStudy()
     const sheets = workbook(s)
-    const guideNames = sheets.map((x) => x.name).filter((n) => !['Runs', 'Factors', 'Process settings'].includes(n))
+    const guideNames = sheets.map((x) => x.name).filter((n) => !['Runs', 'Shots', 'Factors', 'Process settings'].includes(n))
     expect(guideNames).toEqual(['Viscosity curve', 'Cavity balance', 'Pressure drop', 'Process window', 'Gate seal', 'Cooling time'])
     const bytes = buildXlsx(sheets)
     const text = new TextDecoder().decode(bytes)
@@ -47,11 +47,13 @@ describe('xlsx', () => {
     expect(bytes[1]).toBe(0x4b)
     for (const part of ['[Content_Types].xml', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/styles.xml']) expect(text).toContain(part)
     expect(text).toContain('<sheet name="Runs"')
+    expect(text).toContain('<sheet name="Shots"')
     expect(text).toContain('<sheet name="Viscosity curve"')
     expect(text).toContain('Boss height cavity 1 (mm)')
     // Also exports molding studies when the DOE stage is off.
     const guideOnly = workbook({ ...s, doe: false })
     expect(guideOnly.map((x) => x.name)).not.toContain('Runs')
+    expect(guideOnly.map((x) => x.name)).not.toContain('Shots')
     expect(guideOnly.map((x) => x.name)).toContain('Viscosity curve')
     expect(guideOnly.map((x) => x.name)).toContain('Process settings')
   })

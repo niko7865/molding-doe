@@ -3,6 +3,7 @@ import { analyzeSeries, confirmStudy, decode, designRegion, optimizeStudy, serie
 import { applyDesign, createCustomRun, defaultDraft, previewDesign } from './design'
 import { factorFromPreset } from './presets'
 import { createStudy, type Study } from './schema'
+import { setShotValues } from './shots'
 
 const noise = (i: number) => (((i * 7919) % 13) - 6) / 100 // deterministic, roughly ±0.06
 
@@ -16,7 +17,7 @@ function runStudy(type: 'full-factorial' | 'central-composite', fill: (x: number
       { id: 'f', name: 'Flash', kind: 'passfail', quantity: 'none', shots: 10, perCavity: false },
     ],
   }
-  const draft = { ...defaultDraft(2), type, alpha: type === 'central-composite' ? ('rotatable' as const) : undefined, centerPoints: 3, replicates: type === 'full-factorial' ? 2 : 1, seed: 5 }
+  const draft = { ...defaultDraft(2), type, alpha: type === 'central-composite' ? ('rotatable' as const) : undefined, centerPoints: 3, replicates: type === 'full-factorial' ? 2 : 1, shotsPerRun: 1, seed: 5 }
   s = applyDesign(s, draft, previewDesign(s, draft))
   s.runs = s.runs.map((r, i) => ({
     ...r,
@@ -265,5 +266,38 @@ describe('analysis glue', () => {
     expect(augAnalysis.warnings.some((w) => w.includes('outside the planned DOE range'))).toBe(true)
     expect(augAnalysis.warnings.some((w) => w.includes('a block with planned DOE runs'))).toBe(true)
     expect(augAnalysis.warnings.some((w) => w.includes('alone in its block'))).toBe(true)
+  })
+
+  it('adds :shotSd alongside :sd when shotsPerRun > 1 without adding it for pass/fail', () => {
+    let s: Study = {
+      ...createStudy('shots'),
+      cavities: 2,
+      factors: [factorFromPreset('melt_temp'), factorFromPreset('hold_pressure')],
+      responses: [
+        { id: 'w', name: 'Weight', kind: 'continuous', quantity: 'mass', perCavity: true },
+        { id: 'f', name: 'Flash', kind: 'passfail', quantity: 'none', shots: 10, perCavity: false },
+      ],
+    }
+    const draft = { ...defaultDraft(2), type: 'full-factorial' as const, shotsPerRun: 3, centerPoints: 0, replicates: 1, seed: 1 }
+    s = applyDesign(s, draft, previewDesign(s, draft))
+    expect(seriesList(s).map((x) => x.key)).toEqual(['w:mean', 'w:sd', 'w:shotSd', 'w:c1', 'w:c2', 'f:value'])
+
+    s.runs = s.runs.map((r) => ({
+      ...setShotValues(
+        r,
+        'w',
+        [
+          [10, 20],
+          [12, 22],
+          [14, 24],
+        ],
+        2,
+      ),
+      status: 'done',
+    }))
+    const shotSdSeries = seriesList(s).find((x) => x.key === 'w:shotSd')!
+    const meanSeries = seriesList(s).find((x) => x.key === 'w:mean')!
+    expect(seriesData(s, meanSeries).y[0]).toBeCloseTo(17, 12)
+    expect(seriesData(s, shotSdSeries).y[0]).toBeCloseTo(2, 12)
   })
 })

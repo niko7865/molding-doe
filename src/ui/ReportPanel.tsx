@@ -132,7 +132,7 @@ function OptimumReport({ study }: { study: Study }) {
 export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
   const all = seriesList(study)
   const goals = goalsInUse(study).map((g) => g.series.key)
-  const defaults = goals.length ? goals : all.filter((s) => s.stat !== 'cavity').map((s) => s.key)
+  const defaults = goals.length ? goals : all.filter((s) => s.stat !== 'cavity' && s.stat !== 'shotSd').map((s) => s.key)
   const [picked, setPicked] = useState<string[] | null>(null)
   const keys = picked ?? defaults
   const [include, setInclude] = useState({ guide: true, runs: true, analysis: true, optimum: true })
