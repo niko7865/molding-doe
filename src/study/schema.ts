@@ -206,7 +206,30 @@ export const guideSchema = z.object({
     .optional(),
   pressureDrop: z.object({ ...guideBase, ratio: z.number().positive(), rows: z.array(z.object({ segment: z.string(), pressure: num })) }).optional(),
   /** `tolerance`: weight change, in percent of the maximum, that counts as sealed (default 0.1). Row `weight` is cavity 1; `others` holds cavities 2, 3, …. */
-  gateSeal: z.object({ ...guideBase, ...smoothFlag, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })) }).optional(),
+  gateSeal: z
+    .object({
+      ...guideBase,
+      ...smoothFlag,
+      tolerance: z.number().positive().optional(),
+      /** Gate type: cold runner (default), hot runner, sprue gate or valve gate. Hot runners, sprues and valves often need pack and hold separated. */
+      gate: z.enum(['cold', 'hot', 'sprue', 'valve']).optional(),
+      rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })),
+      /**
+       * Separate pack and hold (Kulkarni 8.15, p206–209), for parts whose weight never levels off.
+       * Pressures as the press shows them. `pressureRows`: hold pressure stepped down at the pack
+       * settings; `timeRows`: hold time stepped down at the chosen hold pressure. One weight per shot.
+       */
+      packHold: z
+        .object({
+          packPressure: num.optional(),
+          packTime: num.optional(),
+          packOnlyWeight: num.optional(),
+          pressureRows: z.array(z.object({ pressure: num, weight: num })),
+          timeRows: z.array(z.object({ time: num, weight: num })),
+        })
+        .optional(),
+    })
+    .optional(),
   cooling: z
     .object({
       ...guideBase,

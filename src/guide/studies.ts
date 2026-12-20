@@ -372,6 +372,104 @@ export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): Ga
   }
 }
 
+// 4b. Separating pack and hold ----------------------------------------------------------------
+
+/**
+ * Weight gain per second, in percent of the final weight, below which packing counts as done.
+ * Kulkarni (p207) ends the pack phase where the step gain falls to about 0.25% of the final weight.
+ */
+export const PACK_GAIN = 0.3
+
+/** Materials that tend to keep gaining weight in the gate seal study (Kulkarni p207). */
+const SOFT_MATERIAL = /\b(PP|PE|HDPE|LDPE|LLDPE|MDPE|TPE|TPU|TPO|TPV|EVA|polyolefins?|polypropylene|polyethylene|elastomer)\b/i
+
+export interface PackHoldSignals {
+  /** The weight is still rising at the longest hold time tested (governing cavity). */
+  neverLevels: boolean
+  /**
+   * The weight kept creeping up after packing slowed: more than three times the seal tolerance
+   * gained after the suggested pack time. The "seal" time is then mostly overpacking (Kulkarni Fig 8.34).
+   */
+  creep: boolean
+  /** First hold time at which the weight gain per second fell to PACK_GAIN or less: a starting pack time. */
+  suggestedPackTime: number | null
+  /** Hold time at which the weight jumped again after a flat stretch: the frozen gate may be forced (Kulkarni p206). */
+  lateJump: number | null
+  /** Gate type that usually needs pack and hold separated. */
+  gate: 'hot' | 'sprue' | 'valve' | null
+  /** The material name looks like a polyolefin or elastomer. */
+  softMaterial: boolean
+  /** Show the suggestion to separate pack and hold. */
+  recommend: boolean
+}
+
+/** Reads the gate seal curve (smoothed when smoothing is on) for signs that pack and hold should be separated. */
+export function packHoldSignals(g: NonNullable<Guide['gateSeal']>, r: GateSealResult, materialName?: string): PackHoldSignals {
+  const gate = g.gate && g.gate !== 'cold' ? g.gate : null
+  const softMaterial = materialName ? SOFT_MATERIAL.test(materialName) : false
+  const pts = r.points
+  let suggestedPackTime: number | null = null
+  let lateJump: number | null = null
+  let creep = false
+  if (pts.length >= 3) {
+    const w = pts.map((p) => p.smoothed)
+    const final = w.at(-1)!
+    const tol = final * ((g.tolerance ?? DEFAULT_SEAL_TOLERANCE) / 100)
+    for (let i = 1; i < pts.length; i++) {
+      const dt = pts[i].time - pts[i - 1].time
+      if (!(dt > 0) || !(final > 0)) continue
+      const gain = ((w[i] - w[i - 1]) / final / dt) * 100
+      if (gain <= PACK_GAIN) {
+        suggestedPackTime = pts[i].time
+        creep = final - w[i] > 3 * tol
+        break
+      }
+    }
+    // Flat for two steps, then a rise of more than twice the seal tolerance.
+    for (let i = 2; i < pts.length - 1; i++) {
+      if (w[i - 1] - w[i - 2] <= tol && w[i] - w[i - 1] <= tol) {
+        const j = w.findIndex((v, k) => k > i && v - w[k - 1] > 2 * tol)
+        if (j > 0) lateJump = pts[j].time
+        break
+      }
+    }
+  }
+  const neverLevels = r.stillRising
+  return { neverLevels, creep, suggestedPackTime, lateJump, gate, softMaterial, recommend: neverLevels || creep || lateJump !== null || gate !== null || softMaterial }
+}
+
+export interface PackHoldResult {
+  /** Pack-only part weight, the target the hold phase has to keep. */
+  target: number | null
+  /** Lowest hold pressure (as the press shows it) at which the part still weighs the pack-only weight. */
+  holdPressure: number | null
+  /** Shortest hold time from which the part keeps the pack-only weight. */
+  holdTime: number | null
+}
+
+/**
+ * Kulkarni p208–209: hold pressure is the lowest pressure that still holds the pack-only weight;
+ * hold time is the shortest time from which the weight stays there (he cut time 1 s at a time and
+ * added the last second back). "Holds the weight" means within the gate seal tolerance of it.
+ */
+export function packHold(g: NonNullable<Guide['gateSeal']>): PackHoldResult {
+  const ph = g.packHold
+  const target = ph && finite(ph.packOnlyWeight) ? ph.packOnlyWeight : null
+  if (!ph || target === null) return { target, holdPressure: null, holdTime: null }
+  const floor = target * (1 - (g.tolerance ?? DEFAULT_SEAL_TOLERANCE) / 100)
+  const lowest = <K extends string>(rows: ({ [k in K]: number | null } & { weight: number | null })[], key: K): number | null => {
+    const pts = rows
+      .filter((r) => finite(r[key]) && finite(r.weight))
+      .map((r) => ({ x: r[key] as number, ok: (r.weight as number) >= floor }))
+      .sort((a, b) => a.x - b.x)
+    if (!pts.length || !pts.at(-1)!.ok) return null
+    let i = pts.length - 1
+    while (i > 0 && pts[i - 1].ok) i--
+    return pts[i].x
+  }
+  return { target, holdPressure: lowest(ph.pressureRows, 'pressure'), holdTime: lowest(ph.timeRows, 'time') }
+}
+
 // 5. Cooling time ----------------------------------------------------------------------------
 
 export interface CoolingResult {

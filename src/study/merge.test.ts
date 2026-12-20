@@ -206,6 +206,23 @@ describe('mergeStudies', () => {
     expect(resolved.guide?.balance?.series).toEqual([{ fill: 10, weights: [1.0, 1.0] }])
   })
 
+  it('takes their pack and hold step when mine has none, and reports a conflict when both differ', () => {
+    const base = makeTestStudy()
+    const rows = [{ time: 1, weight: 30 }, { time: 2, weight: 31 }, { time: 3, weight: 31.2 }]
+    const ph = (packTime: number) => ({ packTime, packOnlyWeight: 31, pressureRows: [{ pressure: 500, weight: 31 }], timeRows: [] })
+    const mine: Study = { ...base, guide: { gateSeal: { rows } } }
+    const theirs: Study = { ...base, guide: { gateSeal: { rows, gate: 'hot', packHold: ph(4) } } }
+    const filledIn = mergeStudies(mine, theirs)
+    expect(filledIn.conflicts).toHaveLength(0)
+    expect(filledIn.merged.guide?.gateSeal?.packHold?.packTime).toBe(4)
+    expect(filledIn.merged.guide?.gateSeal?.gate).toBe('hot')
+
+    const both = mergeStudies({ ...base, guide: { gateSeal: { rows, packHold: ph(5) } } }, theirs)
+    const c = both.conflicts.find((x) => x.field === 'guide' && x.part === 'packHold')!
+    expect(c).toBeDefined()
+    expect(resolveConflict(both.merged, c, 'theirs').guide?.gateSeal?.packHold?.packTime).toBe(4)
+  })
+
   it('reports distinct rows and series conflicts when both differ and resolves them independently', () => {
     const base = makeTestStudy()
     const mine: Study = {

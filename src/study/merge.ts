@@ -2,7 +2,7 @@ import type { GuideKey } from '../guide/studies'
 import type { CustomSetting, Guide, Run, Study } from './schema'
 import { GUIDE_ORDER } from './settings'
 
-export type GuideConflictPart = 'rows' | 'series' | 'notes' | 'skipped' | 'setting' | 'customSettings' | 'options'
+export type GuideConflictPart = 'rows' | 'series' | 'packHold' | 'notes' | 'skipped' | 'setting' | 'customSettings' | 'options'
 
 /**
  * One field where the two copies disagree and neither side is empty.
@@ -25,7 +25,7 @@ export interface MergeResult {
 
 export class MergeError extends Error {}
 
-const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'smooth', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
+const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'smooth', 'gate', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
 
 function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
   if (a == null && b == null) return true
@@ -163,6 +163,20 @@ function mergeGuideEntry(
       filled++
     } else if (myHasRows && theirHasRows && !sameRows(myRows, theirRows)) {
       conflicts.push({ field: 'guide', studyKey: key, part, mine: myEntry, theirs: theirEntry })
+    }
+  }
+
+  // The gate seal's optional pack and hold step merges as one block.
+  const hasPackHold = (v: unknown) => {
+    const ph = v as { packPressure?: number | null; packTime?: number | null; packOnlyWeight?: number | null; pressureRows?: unknown[]; timeRows?: unknown[] } | undefined
+    return !!ph && ([ph.packPressure, ph.packTime, ph.packOnlyWeight].some((x) => x !== null && x !== undefined) || (ph.pressureRows ?? []).some(rowHasData) || (ph.timeRows ?? []).some(rowHasData))
+  }
+  if (hasPackHold(theirs.packHold)) {
+    if (!hasPackHold(mine.packHold)) {
+      next.packHold = theirs.packHold
+      filled++
+    } else if (JSON.stringify(mine.packHold) !== JSON.stringify(theirs.packHold)) {
+      conflicts.push({ field: 'guide', studyKey: key, part: 'packHold', mine: myEntry, theirs: theirEntry })
     }
   }
 
@@ -332,6 +346,9 @@ export function resolveConflict(study: Study, conflict: Conflict, pick: 'mine' |
         break
       case 'series':
         current.series = theirs.series
+        break
+      case 'packHold':
+        current.packHold = theirs.packHold
         break
       case 'customSettings':
         current.customSettings = theirs.customSettings

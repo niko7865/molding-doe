@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balanceVerdict, cavityBalance, coolingTime, gateSeal, guideStatus, pressureDrop, processWindow, shortShotSeries, viscosityCurve } from './studies'
+import { balanceVerdict, cavityBalance, coolingTime, gateSeal, guideStatus, packHold, packHoldSignals, pressureDrop, processWindow, shortShotSeries, viscosityCurve } from './studies'
 
 describe('viscosity curve', () => {
   it('computes relative viscosity and finds where it levels off', () => {
@@ -333,5 +333,61 @@ describe('status', () => {
     expect(guideStatus(undefined, 'gateSeal', 1)).toBe('open')
     expect(guideStatus({ gateSeal: { skipped: true, rows: [] } }, 'gateSeal', 1)).toBe('skipped')
     expect(guideStatus({ balance: { rows: [[1, 1]] } }, 'balance', 2)).toBe('done')
+  })
+})
+
+describe('separating pack and hold', () => {
+  // Kulkarni Fig 8.34: LDPE part weight vs compensation time, still creeping at 10 s.
+  const LDPE = [9.88, 10.45, 10.77, 10.94, 11.07, 11.1, 11.12, 11.14, 11.16, 11.17, 11.18]
+  const ldpe = { rows: LDPE.map((weight, time) => ({ time, weight })) }
+
+  it('flags Kulkarni Fig 8.34 as creeping and suggests a 5 s pack time', () => {
+    const r = gateSeal(ldpe)
+    const s = packHoldSignals(ldpe, r)
+    expect(s.creep).toBe(true)
+    expect(s.suggestedPackTime).toBe(5)
+    expect(s.recommend).toBe(true)
+  })
+
+  it('does not flag Kulkarni Table 8.6, which seals cleanly', () => {
+    const g = { rows: [12.98, 13.26, 13.84, 14.06, 14.12, 14.23, 14.23, 14.23].map((weight, i) => ({ time: i + 1, weight })) }
+    expect(packHoldSignals(g, gateSeal(g)).recommend).toBe(false)
+  })
+
+  it('leaves a gate that seals cleanly alone', () => {
+    const g = { rows: [1, 2, 3, 4, 5, 6, 7, 8].map((time, i) => ({ time, weight: [36.9, 37.45, 37.82, 38.05, 38.17, 38.19, 38.2, 38.19][i] })) }
+    const s = packHoldSignals(g, gateSeal(g))
+    expect(s.creep).toBe(false)
+    expect(s.neverLevels).toBe(false)
+    expect(s.lateJump).toBeNull()
+    expect(s.recommend).toBe(false)
+  })
+
+  it('flags weight still rising, a late jump, the gate type and soft materials', () => {
+    const rising = { rows: [1, 2, 3, 4].map((time) => ({ time, weight: 10 + time })) }
+    expect(packHoldSignals(rising, gateSeal(rising)).neverLevels).toBe(true)
+    const jump = { rows: [1, 2, 3, 4, 5, 6].map((time, i) => ({ time, weight: [10, 11, 11, 11, 11, 11.1][i] })) }
+    expect(packHoldSignals(jump, gateSeal(jump)).lateJump).toBe(6)
+    const flat = { rows: [1, 2, 3, 4].map((time) => ({ time, weight: 10 })) }
+    expect(packHoldSignals({ ...flat, gate: 'hot' }, gateSeal(flat)).gate).toBe('hot')
+    expect(packHoldSignals({ ...flat, gate: 'cold' }, gateSeal(flat)).recommend).toBe(false)
+    expect(packHoldSignals(flat, gateSeal(flat), 'LDPE film grade').softMaterial).toBe(true)
+    expect(packHoldSignals(flat, gateSeal(flat), 'ABS, general purpose').softMaterial).toBe(false)
+  })
+
+  it('finds hold pressure and time as in Kulkarni p208–209', () => {
+    // Pack-only weight 11.10 g; hold pressure stepped down by 250 psi, then hold time down by 1 s at 5250.
+    const g = {
+      rows: [],
+      packHold: {
+        packPressure: 8000,
+        packTime: 5,
+        packOnlyWeight: 11.1,
+        pressureRows: [8000, 7000, 6000, 5500, 5250, 5000, 4750].map((pressure, i) => ({ pressure, weight: [11.23, 11.19, 11.14, 11.11, 11.1, 11.07, 11.04][i] })),
+        timeRows: [10, 5, 4, 3, 2].map((time, i) => ({ time, weight: [11.1, 11.1, 11.1, 11.1, 11.08][i] })),
+      },
+    }
+    expect(packHold(g)).toEqual({ target: 11.1, holdPressure: 5250, holdTime: 3 })
+    expect(packHold({ rows: [] })).toEqual({ target: null, holdPressure: null, holdTime: null })
   })
 })

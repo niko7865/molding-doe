@@ -136,6 +136,8 @@ function conflictLabel(c: Conflict, study: Study): string {
         return `Molding study: ${title} — measurements`
       case 'series':
         return `Molding study: ${title} — short-shot series`
+      case 'packHold':
+        return `Molding study: ${title} — pack and hold`
       case 'notes':
         return `Molding study: ${title} — notes`
       case 'skipped':
@@ -168,6 +170,7 @@ function guideOptionSummary(entry: Record<string, unknown>, study: Study): strin
   if (entry.xAxis !== undefined) parts.push(`x-axis ${entry.xAxis}`)
   if (entry.method !== undefined) parts.push(`method ${entry.method === 'wr' ? 'Wareham & Ratzlaff' : String(entry.method)}`)
   if (entry.smooth !== undefined) parts.push(`smoothing ${entry.smooth ? 'on' : 'off'}`)
+  if (entry.gate !== undefined) parts.push(`${String(entry.gate)} gate`)
   if (entry.allowable !== undefined) parts.push(`allowable ${entry.allowable}%`)
   if (entry.tolerance !== undefined) parts.push(`tolerance ${entry.tolerance}%`)
   if (entry.temperature !== undefined) parts.push(`${entry.temperature} temp`)
@@ -257,6 +260,12 @@ function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): stri
         return guideRowPreview(c.studyKey, 'rows' in entry && Array.isArray(entry.rows) ? entry.rows : [], study)
       case 'series':
         return guideSeriesPreview('series' in entry && Array.isArray(entry.series) ? entry.series : [])
+      case 'packHold': {
+        const ph = 'packHold' in entry ? (entry.packHold as { packTime?: number | null; pressureRows?: unknown[]; timeRows?: unknown[] } | undefined) : undefined
+        if (!ph) return '(empty)'
+        const n = (ph.pressureRows ?? []).length + (ph.timeRows ?? []).length
+        return `${ph.packTime !== null && ph.packTime !== undefined ? `pack ${ph.packTime} s, ` : ''}${n} row${n === 1 ? '' : 's'}`
+      }
     }
   }
   if (c.field === 'confirmation') {

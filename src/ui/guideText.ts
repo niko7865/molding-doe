@@ -1,4 +1,4 @@
-import { balanceVerdict, coolingTime, cavityBalance, DEFAULT_ALLOWABLE_IMBALANCE, DEFAULT_FLAT_THRESHOLD, gateSeal, pressureDrop, processWindow, viscosityCurve, type GuideKey } from '../guide/studies'
+import { balanceVerdict, coolingTime, cavityBalance, DEFAULT_ALLOWABLE_IMBALANCE, DEFAULT_FLAT_THRESHOLD, gateSeal, packHold, packHoldSignals, pressureDrop, processWindow, viscosityCurve, type GuideKey } from '../guide/studies'
 import { maxPressure } from '../guide/info'
 import type { Study } from '../study/schema'
 import { fmt } from './chartUtils'
@@ -49,8 +49,15 @@ export function guideSummary(study: Study, key: GuideKey): string {
         g!.gateSeal!.smooth === false ? null : 'smoothed readings',
       ].filter(Boolean)
       const note = details.length ? ` (${details.join(', ')})` : ''
-      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${note}; suggested hold time ${fmt(r.suggested!)} s.`
-      return 'Gate had not sealed at the hold times tested.'
+      const ph = packHold(g!.gateSeal!)
+      const phs = g!.gateSeal!.packHold
+      const p = (v: number | null | undefined) => (v === null || v === undefined ? '–' : formatValue(v, 'pressure', study))
+      const t = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${fmt(v)} s`)
+      const packText = phs && ph.target !== null ? ` Pack and hold set separately: pack ${p(phs.packPressure)} for ${t(phs.packTime)}, hold ${p(ph.holdPressure)} for ${t(ph.holdTime)}.` : ''
+      const signals = r.points.length >= 3 ? packHoldSignals(g!.gateSeal!, r, study.material?.name) : null
+      const flag = !packText && signals && (signals.neverLevels || signals.creep || signals.lateJump !== null) ? ' Weight did not settle cleanly; consider separating pack and hold.' : ''
+      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${note}; suggested hold time ${fmt(r.suggested!)} s.${packText}${flag}`
+      return `Gate had not sealed at the hold times tested.${packText}${flag}`
     }
     case 'cooling': {
       const c = g!.cooling!

@@ -1,5 +1,5 @@
 import { GUIDE_STUDIES, maxPressure } from '../guide/info'
-import { cavityBalance, coolingTime, gateSealWeight, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
+import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
 import { toDisplay, unitLabel } from '../study/units'
@@ -196,6 +196,28 @@ export function guideSheets(study: Study): Sheet[] {
               const w = gateSealWeight(r, c)
               return w === null ? null : clean(toDisplay(w, 'mass', u))
             })]),
+        ],
+      })
+    }
+    const ph = gs.packHold
+    if (ph) {
+      const r = packHold(gs)
+      const pv = (v: number | null | undefined) => (v === null || v === undefined ? null : clean(toDisplay(v, 'pressure', u)))
+      const mv = (v: number | null | undefined) => (v === null || v === undefined ? null : clean(toDisplay(v, 'mass', u)))
+      out.push({
+        name: 'Pack and hold',
+        rows: [
+          [withUnit('Pack pressure', pUnit), pv(ph.packPressure)],
+          ['Pack time (s)', ph.packTime ?? null],
+          [withUnit('Pack-only weight', mUnit), mv(ph.packOnlyWeight)],
+          [withUnit('Hold pressure', pUnit), pv(r.holdPressure)],
+          ['Hold time (s)', r.holdTime],
+          [],
+          [withUnit('Hold pressure step-down', pUnit), withUnit('Part weight', mUnit)],
+          ...ph.pressureRows.filter((x) => x.pressure !== null || x.weight !== null).map((x): Cell[] => [pv(x.pressure), mv(x.weight)]),
+          [],
+          ['Hold time step-down (s)', withUnit('Part weight', mUnit)],
+          ...ph.timeRows.filter((x) => x.time !== null || x.weight !== null).map((x): Cell[] => [x.time, mv(x.weight)]),
         ],
       })
     }

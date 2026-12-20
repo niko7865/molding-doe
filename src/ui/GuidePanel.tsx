@@ -11,6 +11,9 @@ import {
   DEFAULT_SEAL_TOLERANCE,
   gateSeal,
   gateSealWeight,
+  packHold,
+  packHoldSignals,
+  PACK_GAIN,
   pressureDrop,
   processWindow,
   viscosityCurve,
@@ -626,7 +629,148 @@ function GateSealResultView({ study }: { study: Study }) {
           Seal times differ by {fmt(spread)} s between cavities. That usually means gates or runners differ in size or wear; check them against the mold record.
         </Suggestion>
       )}
+      <PackHoldAlert study={study} />
+      <PackHoldResultView study={study} />
     </>
+  )
+}
+
+/** Signs in the gate seal curve, gate type or material that pack and hold should be set separately (Kulkarni 8.15). */
+function PackHoldAlert({ study }: { study: Study }) {
+  const g = study.guide?.gateSeal
+  if (!g) return null
+  const r = gateSeal(g, study.cavities)
+  if (r.points.length < 3) return null
+  const s = packHoldSignals(g, r, study.material?.name)
+  if (!s.recommend) return null
+  if (s.gate === 'valve') {
+    return (
+      <Suggestion>
+        With a valve gate the gate closes mechanically, so there is a pack phase and no hold (Kulkarni p207). Read this curve as weight against the time the valve stays open, and close the valve once the weight levels off.
+      </Suggestion>
+    )
+  }
+  const final = r.points.at(-1)!
+  const atPack = s.suggestedPackTime === null ? null : r.points.find((p) => p.time === s.suggestedPackTime)
+  const reasons: string[] = []
+  if (s.neverLevels) reasons.push('the weight never levels off in the hold times tested')
+  if (s.creep && atPack)
+    reasons.push(
+      `the weight slows down at about ${fmt(atPack.time)} s but keeps creeping up afterwards (${(((final.smoothed - atPack.smoothed) / final.smoothed) * 100).toFixed(2)}% more by ${fmt(final.time)} s), so the later “seal” is mostly overpacking`,
+    )
+  if (s.lateJump !== null) reasons.push(`the weight was flat and then rose again at ${fmt(s.lateJump)} s, which can mean the frozen gate is being forced and stress packed into the gate area (Kulkarni p206)`)
+  if (s.gate === 'hot') reasons.push('a hot runner gate stays molten, so it never seals while plastic can still move')
+  if (s.gate === 'sprue') reasons.push('a sprue gate is large and slow to freeze, and waiting for it builds stress at the gate')
+  if (s.softMaterial) reasons.push('polyolefins and elastomers often keep gaining weight and don’t settle in this study')
+  const strong = s.neverLevels || s.creep || s.lateJump !== null
+  return (
+    <Suggestion tone={strong ? 'warn' : 'info'}>
+      Consider setting pack and hold separately: {reasons.join('; ')}.{' '}
+      {s.suggestedPackTime !== null
+        ? `Packing slows to under ${PACK_GAIN_TEXT} of the part weight per second at about ${fmt(s.suggestedPackTime)} s, a starting pack time. `
+        : ''}
+      Kulkarni’s procedure (8.15): pack at this pressure for the pack time, then find the lowest hold pressure and the shortest hold time that keep the pack-only weight.
+    </Suggestion>
+  )
+}
+
+/** Results of the pack and hold step, when it has been run. */
+function PackHoldResultView({ study }: { study: Study }) {
+  const g = study.guide?.gateSeal
+  if (!g?.packHold) return null
+  const r = packHold(g)
+  const ph = g.packHold
+  const p = (v: number | null | undefined) => (v === null || v === undefined ? '–' : formatValue(v, 'pressure', study))
+  const t = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${fmt(v)} s`)
+  if (r.target === null) return <p className="muted small">Pack and hold: weigh a pack-only part (hold time 0) to set the target weight.</p>
+  return (
+    <Suggestion>
+      Pack {p(ph.packPressure)} for {t(ph.packTime)}, then hold {p(r.holdPressure)} for {t(r.holdTime)}, keeping the pack-only weight of {formatValue(r.target, 'mass', study)}.
+      {r.holdPressure === null && ' Step hold pressure down until the weight drops below the pack-only weight to find the hold pressure.'}
+      {r.holdTime === null && ' Step hold time down 1 s at a time until the weight drops to find the hold time.'}
+    </Suggestion>
+  )
+}
+
+const PACK_GAIN_TEXT = `${PACK_GAIN}%`
+
+const GATE_TYPES: { value: NonNullable<NonNullable<Guide['gateSeal']>['gate']>; label: string }[] = [
+  { value: 'cold', label: 'Cold runner' },
+  { value: 'hot', label: 'Hot runner' },
+  { value: 'sprue', label: 'Sprue gate' },
+  { value: 'valve', label: 'Valve gate' },
+]
+
+/** Kulkarni 8.15 (p207–209): pack-only weight, then hold pressure and hold time stepped down. */
+function PackHoldStep({ study, ws }: { study: Study; ws: Workspace }) {
+  const g = study.guide?.gateSeal ?? DEFAULTS.gateSeal(study)
+  const r = gateSeal(g, study.cavities)
+  const signals = r.points.length >= 3 ? packHoldSignals(g, r, study.material?.name) : null
+  const ph = g.packHold
+  type PH = NonNullable<typeof ph>
+  const patch = (next: Partial<PH> | null) =>
+    patchGuide(ws, 'gateSeal', DEFAULTS.gateSeal(study), (x) => {
+      if (next === null) {
+        const { packHold: _drop, ...rest } = x
+        return rest
+      }
+      return { ...x, packHold: { pressureRows: [], timeRows: [], ...x.packHold, ...next } }
+    })
+  if (!ph) {
+    if (!signals?.recommend || signals.gate === 'valve') return null
+    return (
+      <div className="row">
+        <button className="btn" onClick={() => patch({ packPressure: g.settings?.hold ?? null, packTime: signals.suggestedPackTime, pressureRows: [], timeRows: [] })}>
+          Separate pack and hold
+        </button>
+        <span className="muted small grow">Adds Kulkarni’s pack and hold procedure to this study.</span>
+      </div>
+    )
+  }
+  type PRow = PH['pressureRows'][number]
+  type TRow = PH['timeRows'][number]
+  return (
+    <section className="subsection">
+      <div className="row spread">
+        <h4>Pack and hold</h4>
+        <button className="link danger" onClick={() => patch(null)}>
+          Remove pack and hold
+        </button>
+      </div>
+      <ol className="muted small">
+        <li>Pack: use the pressure from the curve above and a pack time where the weight gain slows (about {PACK_GAIN_TEXT} per second).</li>
+        <li>Mold with that pack and no hold (hold time 0) and weigh the part: the pack-only weight.</li>
+        <li>Add a hold stage at the pack pressure, then step hold pressure down (about 250 psi plastic at a time) and weigh each part.</li>
+        <li>At the hold pressure found, step hold time down 1 s at a time and weigh each part.</li>
+      </ol>
+      <div className="grid">
+        <NumberField label="Pack pressure" value={ph.packPressure ?? undefined} quantity="pressure" units={study.units} onChange={(v) => patch({ packPressure: v ?? null })} />
+        <NumberField label="Pack time" value={ph.packTime ?? undefined} quantity="time" units={study.units} onChange={(v) => patch({ packTime: v ?? null })} />
+        <NumberField label="Pack-only weight" value={ph.packOnlyWeight ?? undefined} quantity="mass" units={study.units} onChange={(v) => patch({ packOnlyWeight: v ?? null })} />
+      </div>
+      <p className="small">Hold pressure step-down</p>
+      <RowsTable<PRow>
+        study={study}
+        rows={ph.pressureRows}
+        onChange={(pressureRows) => patch({ pressureRows })}
+        newRow={() => ({ pressure: null, weight: null })}
+        columns={[
+          { label: 'Hold pressure', quantity: 'pressure', get: (x) => x.pressure, set: (x, v) => ({ ...x, pressure: v }) },
+          { label: 'Part weight', quantity: 'mass', get: (x) => x.weight, set: (x, v) => ({ ...x, weight: v }) },
+        ]}
+      />
+      <p className="small">Hold time step-down</p>
+      <RowsTable<TRow>
+        study={study}
+        rows={ph.timeRows}
+        onChange={(timeRows) => patch({ timeRows })}
+        newRow={() => ({ time: null, weight: null })}
+        columns={[
+          { label: 'Hold time', quantity: 'time', get: (x) => x.time, set: (x, v) => ({ ...x, time: v }) },
+          { label: 'Part weight', quantity: 'mass', get: (x) => x.weight, set: (x, v) => ({ ...x, weight: v }) },
+        ]}
+      />
+    </section>
   )
 }
 
@@ -635,6 +779,19 @@ function GateSealStudy({ study, ws }: { study: Study; ws: Workspace }) {
   type Row = (typeof g.rows)[number]
   return (
     <>
+      <label className="field">
+        <span>Gate type</span>
+        <select
+          value={g.gate ?? 'cold'}
+          onChange={(e) => patchGuide(ws, 'gateSeal', DEFAULTS.gateSeal(study), (x) => ({ ...x, gate: e.target.value === 'cold' ? undefined : (e.target.value as 'hot' | 'sprue' | 'valve') }))}
+        >
+          {GATE_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <PercentField
         label="Gate sealed weight change (%)"
         value={g.tolerance ?? DEFAULT_SEAL_TOLERANCE}
@@ -669,6 +826,7 @@ function GateSealStudy({ study, ws }: { study: Study; ws: Workspace }) {
         ]}
       />
       <GateSealResultView study={{ ...study, guide: { ...study.guide, gateSeal: g } }} />
+      <PackHoldStep study={study} ws={ws} />
     </>
   )
 }
