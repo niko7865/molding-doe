@@ -3,6 +3,7 @@ import { optimizeStudy } from './analysis'
 import { applyDesign, previewDesign, type DesignDraft } from './design'
 import { previewGrowth } from './growth'
 import { factorFromPreset } from './presets'
+import { DEFAULT_TEMP_SPREAD_C, defaultChecklist } from './qualification'
 import { createStudy, type Run, type Study } from './schema'
 import { setShotValues } from './shots'
 import { fromDisplay } from './units'
@@ -234,6 +235,30 @@ export function demoStudy(now = new Date()): Study {
       'dimension:mean': confirm(DEMO_MODEL.dimension, NOISE.dimension, 0.001),
       'flash:value': [0, 1, 2].map(() => Math.min(5, Math.max(1, Math.round(DEMO_MODEL.flash(optimum) + NOISE.flash * normal(random))))),
       'weight:mean': confirm(DEMO_MODEL.weight, NOISE.weight, 0.005),
+    },
+  }
+  s.qualification = {
+    checklist: defaultChecklist().map((item) => ({ ...item, done: true, date: '2026-10-20', initials: 'NM' })),
+    waterLines: [
+      { id: 'wl-1', half: 'moving', circuit: 'M1', portIn: 'A1', portOut: 'A2', flowRate: 6.5, supplyTemp: degF(140) },
+      { id: 'wl-2', half: 'moving', circuit: 'M2', portIn: 'A3', portOut: 'A4', flowRate: 6.2, supplyTemp: degF(140) },
+      { id: 'wl-3', half: 'stationary', circuit: 'S1', portIn: 'B1', portOut: 'B2', flowRate: 6.8, supplyTemp: degF(140) },
+      { id: 'wl-4', half: 'stationary', circuit: 'S2', portIn: 'B3', portOut: 'B4', flowRate: 6.4, supplyTemp: degF(140) },
+    ],
+    tempSetpoint: degF(140),
+    tempSpread: DEFAULT_TEMP_SPREAD_C,
+    tempPoints: [
+      { id: 'tp-1', half: 'moving', location: 'Cavity 1 boss', measured: degF(141) },
+      { id: 'tp-2', half: 'moving', location: 'Cavity 2 boss', measured: degF(139) },
+      { id: 'tp-3', half: 'moving', location: 'Core center', measured: degF(143) },
+      { id: 'tp-4', half: 'stationary', location: 'Cavity 1 face', measured: degF(140) },
+      { id: 'tp-5', half: 'stationary', location: 'Cavity 2 face', measured: degF(138) },
+      { id: 'tp-6', half: 'stationary', location: 'Sprue area', measured: degF(145) },
+    ],
+    signOff: {
+      approvedBy: 'Niko Manos',
+      date: '2026-10-20',
+      notes: 'Released with alarm limits set at 50% of tolerances.',
     },
   }
   return s

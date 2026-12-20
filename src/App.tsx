@@ -8,6 +8,7 @@ import { DoeOffPanel } from './ui/DoeOffPanel'
 import { GuidePanel } from './ui/GuidePanel'
 import { DesignPanel } from './ui/DesignPanel'
 import { IntroPanel } from './ui/IntroPanel'
+import { QualificationPanel } from './ui/QualificationPanel'
 import { ReportPanel } from './ui/ReportPanel'
 import { RunPanel } from './ui/RunPanel'
 import { StudyPanel } from './ui/StudyPanel'
@@ -69,6 +70,8 @@ function App() {
             <RunPanel ws={ws} study={ws.study} />
           ) : active === 'analyze' ? (
             <AnalyzePanel ws={ws} study={ws.study} />
+          ) : active === 'qualification' ? (
+            <QualificationPanel ws={ws} study={ws.study} go={setActive} />
           ) : (
             <ReportPanel ws={ws} study={ws.study} />
           )}

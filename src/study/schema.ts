@@ -316,6 +316,53 @@ export const designSpecSchema = z.object({
     .optional(),
 })
 
+export const qualificationChecklistItemSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  done: z.boolean(),
+  date: z.string().optional(),
+  initials: z.string().optional(),
+})
+
+export const waterLineSchema = z.object({
+  id: z.string(),
+  half: z.enum(['moving', 'stationary', 'core', 'other']),
+  circuit: z.string(),
+  portIn: z.string(),
+  portOut: z.string(),
+  /** Flow rate (e.g. L/min or gpm, stored as entered label-agnostic number). */
+  flowRate: z.number().nonnegative().optional(),
+  /** Supply temperature, °C. */
+  supplyTemp: z.number().optional(),
+})
+
+export const moldTempPointSchema = z.object({
+  id: z.string(),
+  half: z.enum(['moving', 'stationary']),
+  location: z.string(),
+  /** Measured mold surface temperature, °C. */
+  measured: z.number().nullable(),
+})
+
+export const qualificationSchema = z.object({
+  checklist: z.array(qualificationChecklistItemSchema).optional(),
+  waterLines: z.array(waterLineSchema).optional(),
+  /** Optional compressed JPEG data URL of a water-line diagram. */
+  waterDiagram: z.string().optional(),
+  /** Target mold surface temperature for the temperature map, °C. */
+  tempSetpoint: z.number().optional(),
+  /** Allowable ± spread from tempSetpoint, °C. */
+  tempSpread: z.number().positive().optional(),
+  tempPoints: z.array(moldTempPointSchema).optional(),
+  signOff: z
+    .object({
+      approvedBy: z.string().optional(),
+      date: z.string().optional(),
+      notes: z.string().optional(),
+    })
+    .optional(),
+})
+
 export const studySchema = z.object({
   schemaVersion: z.literal(SCHEMA_VERSION),
   id: z.string(),
@@ -350,6 +397,8 @@ export const studySchema = z.object({
    * but keeps their data. Missing in files saved before it existed; see doeEnabled.
    */
   doe: z.boolean().optional(),
+  /** Mold qualification checklist, process sheet, water lines, temperature map, and sign-off. */
+  qualification: qualificationSchema.optional(),
   runs: z.array(runSchema),
 })
 
@@ -374,6 +423,10 @@ export type SeriesSettings = z.infer<typeof seriesSettingsSchema>
 export type Analysis = z.infer<typeof analysisSchema>
 export type Guide = z.infer<typeof guideSchema>
 export type CustomSetting = z.infer<typeof customSettingSchema>
+export type QualificationChecklistItem = z.infer<typeof qualificationChecklistItemSchema>
+export type WaterLine = z.infer<typeof waterLineSchema>
+export type MoldTempPoint = z.infer<typeof moldTempPointSchema>
+export type Qualification = z.infer<typeof qualificationSchema>
 export type Study = z.infer<typeof studySchema>
 
 export function newId(): string {

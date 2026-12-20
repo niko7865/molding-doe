@@ -73,9 +73,14 @@ describe('App UI integration', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Confirm' }))
     expect(screen.getByText('Confirmation runs')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /6\s*Report/ }))
+    fireEvent.click(screen.getByRole('button', { name: /6\s*Qualification/ }))
+    expect(screen.getByRole('heading', { name: 'Qualification flow' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'One-page process sheet' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /7\s*Report/ }))
     expect(screen.getByRole('heading', { name: 'Molding studies' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Optimum and confirmation' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Mold qualification' })).toBeTruthy()
   })
 
   it('shows inline confirmation and Go to Run link after replacing runs on Design', async () => {

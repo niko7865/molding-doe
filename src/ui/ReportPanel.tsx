@@ -18,6 +18,7 @@ import { PressSizingChecks } from './StudyPanel'
 import { guideSummary } from './guideText'
 import { MaterialChecks } from './MaterialCard'
 import { materialRows } from './materialText'
+import { QualificationReport } from './QualificationPanel'
 
 const KIND_LABEL = { continuous: 'Measurement', rating: 'Rating 1–5', passfail: 'Pass/fail count' } as const
 
@@ -135,7 +136,7 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
   const defaults = goals.length ? goals : all.filter((s) => s.stat !== 'cavity' && s.stat !== 'shotSd').map((s) => s.key)
   const [picked, setPicked] = useState<string[] | null>(null)
   const keys = picked ?? defaults
-  const [include, setInclude] = useState({ guide: true, runs: true, analysis: true, optimum: true, tolerances: true })
+  const [include, setInclude] = useState({ guide: true, runs: true, analysis: true, optimum: true, tolerances: true, qualification: true })
   const names = useMemo(() => factorNames(study), [study])
   const [printed] = useState(() => new Date().toLocaleDateString())
   const done = study.runs.filter((r) => r.status === 'done').length
@@ -182,9 +183,10 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
                 ['analysis', 'Analysis'],
                 ['optimum', 'Optimum and confirmation'],
                 ['tolerances', 'Process tolerances'],
+                ['qualification', 'Mold qualification'],
               ] as const
             )
-              .filter(([k]) => doe || k === 'guide')
+              .filter(([k]) => doe || k === 'guide' || k === 'qualification')
               .map(([k, label]) => (
                 <label key={k} className="check">
                   <input type="checkbox" checked={include[k]} onChange={(e) => setInclude({ ...include, [k]: e.target.checked })} />
@@ -360,6 +362,13 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
           <section className="report-section">
             <h2>Process tolerances and alarm limits</h2>
             <TolerancesReport study={study} />
+          </section>
+        )}
+
+        {include.qualification && (
+          <section className="report-section">
+            <h2>Mold qualification</h2>
+            <QualificationReport study={study} />
           </section>
         )}
       </article>
