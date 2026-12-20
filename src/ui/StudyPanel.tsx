@@ -167,6 +167,7 @@ function guideOptionSummary(entry: Record<string, unknown>, study: Study): strin
   if (entry.threshold !== undefined) parts.push(`threshold ${entry.threshold}%`)
   if (entry.xAxis !== undefined) parts.push(`x-axis ${entry.xAxis}`)
   if (entry.method !== undefined) parts.push(`method ${entry.method === 'wr' ? 'Wareham & Ratzlaff' : String(entry.method)}`)
+  if (entry.smooth !== undefined) parts.push(`smoothing ${entry.smooth ? 'on' : 'off'}`)
   if (entry.allowable !== undefined) parts.push(`allowable ${entry.allowable}%`)
   if (entry.tolerance !== undefined) parts.push(`tolerance ${entry.tolerance}%`)
   if (entry.temperature !== undefined) parts.push(`${entry.temperature} temp`)

@@ -25,7 +25,7 @@ export interface MergeResult {
 
 export class MergeError extends Error {}
 
-const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
+const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'smooth', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
 
 function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
   if (a == null && b == null) return true

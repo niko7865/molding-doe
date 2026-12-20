@@ -42,6 +42,7 @@ const DEMO_GUIDE: Study['guide'] = {
     settings: setup({}),
     notes: 'Fill to about 95% with hold off; plastic pressure from the press screen.',
     rows: [
+      [4, 10.2, 4100],
       [10, 3.9, 7500],
       [20, 2.0, 10000],
       [35, 1.18, 12200],

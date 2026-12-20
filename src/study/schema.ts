@@ -160,6 +160,9 @@ const customSettingSchema = z.object({
   value: z.number().optional(),
 })
 
+/** `smooth`: monotone-smooth noisy readings before the study's rule reads them (default true). */
+const smoothFlag = { smooth: z.boolean().optional() }
+
 const guideBase = {
   /** Deliberately not done; flagged on the report. */
   skipped: z.boolean().optional(),
@@ -181,10 +184,11 @@ export const guideSchema = z.object({
   viscosity: z
     .object({
       ...guideBase,
+      ...smoothFlag,
       ratio: z.number().positive(),
       threshold: z.number().positive().optional(),
       xAxis: z.enum(['speed', 'shear']).optional(),
-      /** How the level-off speed is picked: 'step' (default) or 'wr' (Wareham & Ratzlaff, Johnson eq. 11.5). */
+      /** How the level-off speed is picked: 'wr' (Wareham & Ratzlaff, Johnson eq. 11.5; the default) or 'step'. */
       method: z.enum(['step', 'wr']).optional(),
       rows: z.array(z.object({ speed: num, fillTime: num, pressure: num })),
     })
@@ -202,10 +206,11 @@ export const guideSchema = z.object({
     .optional(),
   pressureDrop: z.object({ ...guideBase, ratio: z.number().positive(), rows: z.array(z.object({ segment: z.string(), pressure: num })) }).optional(),
   /** `tolerance`: weight change, in percent of the maximum, that counts as sealed (default 0.1). Row `weight` is cavity 1; `others` holds cavities 2, 3, …. */
-  gateSeal: z.object({ ...guideBase, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })) }).optional(),
+  gateSeal: z.object({ ...guideBase, ...smoothFlag, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })) }).optional(),
   cooling: z
     .object({
       ...guideBase,
+      ...smoothFlag,
       label: z.string(),
       quantity,
       specLow: z.number().optional(),

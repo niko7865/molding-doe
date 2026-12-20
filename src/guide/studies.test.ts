@@ -7,15 +7,47 @@ describe('viscosity curve', () => {
     const speeds = [10, 20, 40, 60, 80, 100]
     const fill = [4, 2, 1, 0.66, 0.5, 0.4]
     const hyd = [40, 52, 66, 90, 115, 141]
-    const r = viscosityCurve({ ratio: 10, rows: speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] })) })
+    const r = viscosityCurve({ ratio: 10, method: 'step', rows: speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] })) })
     expect(r.points[0].viscosity).toBeCloseTo(40 * 10 * 4, 9)
     expect(r.points[0].pressure).toBe(400)
     expect(r.points[1].drop).toBeCloseTo(1 - 1040 / 1600, 9)
     // 660 → 594 is a 10% step; 594 → 575 → 564 are under 10%, so it levels off from 60 mm/s.
     expect(r.flatFrom).toBe(60)
     const rows = speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] }))
-    expect(viscosityCurve({ ratio: 10, threshold: 15, rows }).flatFrom).toBe(40)
-    expect(viscosityCurve({ ratio: 10, threshold: 3, rows }).flatFrom).toBe(80)
+    expect(viscosityCurve({ ratio: 10, method: 'step', threshold: 15, rows }).flatFrom).toBe(40)
+    expect(viscosityCurve({ ratio: 10, method: 'step', threshold: 3, rows }).flatFrom).toBe(80)
+    // Wareham & Ratzlaff is the default: min 564 + 2.5% of (1600 − 564) = 589.9, crossed between 60 and 80.
+    const wr = viscosityCurve({ ratio: 10, rows })
+    expect(wr.method).toBe('wr')
+    expect(wr.selectedViscosity).toBeCloseTo(564 + 0.025 * (1600 - 564), 6)
+    expect(wr.flatFrom).toBeGreaterThan(60)
+    expect(wr.flatFrom).toBeLessThan(80)
+  })
+
+  it('smooths a noisy reading so the curve still levels off', () => {
+    // The fastest reading comes out high (noise): an 11% rise at the end stops the raw step rule.
+    const speeds = [10, 20, 35, 50, 70, 90]
+    const fill = [4, 2, 1.15, 0.8, 0.58, 0.45]
+    const visc = [1600, 1120, 828, 760, 700, 780]
+    const rows = speeds.map((speed, i) => ({ speed, fillTime: fill[i], pressure: visc[i] / fill[i] }))
+    expect(viscosityCurve({ ratio: 1, method: 'step', smooth: false, rows }).flatFrom).toBeNull()
+    const smoothed = viscosityCurve({ ratio: 1, method: 'step', rows })
+    expect(smoothed.smooth).toBe(true)
+    // 700 and 780 pool to 740, so viscosity never rises with speed.
+    expect(smoothed.points.map((p) => Math.round(p.smoothed!))).toEqual([1600, 1120, 828, 760, 740, 740])
+    expect(smoothed.flatFrom).toBe(35)
+    expect(viscosityCurve({ ratio: 1, rows }).flatFrom).not.toBeNull()
+  })
+
+  it('finds the knee of the demo study', async () => {
+    const { demoStudy } = await import('../study/demo')
+    const { maxPressure } = await import('./info')
+    const s = demoStudy()
+    const r = viscosityCurve(s.guide!.viscosity!, maxPressure(s))
+    expect(r.method).toBe('wr')
+    expect(r.wideRange).toBe(true)
+    expect(r.flatSpeed).toBeGreaterThan(50)
+    expect(r.flatSpeed).toBeLessThan(90)
   })
 
   it('flags pressure-limited points at or above 90% of press max and excludes them from level-off', () => {
@@ -198,6 +230,27 @@ describe('gate seal', () => {
     const r = gateSeal({ rows: [1, 2, 3, 4].map((t, i) => ({ time: t, weight: [37.0, 38.0, 38.2, 38.1][i] })) })
     expect(r.stillRising).toBe(false)
     expect(r.sealTime).toBe(3)
+  })
+})
+
+describe('smoothing gate seal and cooling readings', () => {
+  it('reads gate seal through a noisy dip', () => {
+    // 5 s reads low. Smoothing pools it with 4 s, so the curve never falls, and the seal time holds at 6 s.
+    const rows = [1, 2, 3, 4, 5, 6, 7].map((time, i) => ({ time, weight: [36.9, 37.5, 37.9, 38.1, 38.02, 38.2, 38.19][i] }))
+    const smoothed = gateSeal({ rows })
+    expect(smoothed.points.map((p) => p.smoothed)).toEqual([36.9, 37.5, 37.9, 38.06, 38.06, 38.195, 38.195])
+    expect(smoothed.sealTime).toBe(6)
+    expect(gateSeal({ rows, smooth: false }).sealTime).toBe(6)
+  })
+
+  it('smooths cooling readings in the direction they trend', () => {
+    // 14 s reads high; smoothing pools it with 16 s, so the stable point doesn't jump back and forth.
+    const rows = [6, 8, 10, 12, 14, 16, 18].map((time, i) => ({ time, value: [52.31, 52.36, 52.4, 52.43, 52.47, 52.43, 52.45][i] }))
+    const r = coolingTime({ label: 'Boss', quantity: 'length', rows, specLow: 52.4, specHigh: 52.46 })
+    expect(r.points.map((p) => Number(p.smoothed.toFixed(3)))).toEqual([52.31, 52.36, 52.4, 52.43, 52.45, 52.45, 52.45])
+    expect(r.shortest).toBe(10)
+    // Raw, 14 s is out of spec, so only 16 s and longer count.
+    expect(coolingTime({ label: 'Boss', quantity: 'length', rows, specLow: 52.4, specHigh: 52.46, smooth: false }).shortest).toBe(16)
   })
 })
 

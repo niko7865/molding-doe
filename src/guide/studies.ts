@@ -1,3 +1,4 @@
+import { isotonicAuto, isotonicDecreasing, isotonicIncreasing } from '../stats/monotone'
 import type { Guide } from '../study/schema'
 
 /**
@@ -26,12 +27,18 @@ export interface ViscosityPoint {
   drop: number | null
   /** Peak pressure is at or above 90% of the press maximum, so the press may not hold speed. */
   pressureLimited?: boolean
+  /**
+   * Viscosity after monotone smoothing (never rising with speed), the value the level-off rules
+   * use. Equals `viscosity` when smoothing is off; missing on points left out as pressure-limited.
+   */
+  smoothed?: number
 }
 
 export type ViscosityAxis = 'speed' | 'shear'
 
 /**
- * How the level-off point is chosen.
+ * How the level-off point is chosen. 'wr' is the default: it is judged against the curve's whole
+ * drop, so it always lands inside the speeds tested.
  * 'step': the first speed from which each faster step changes viscosity by less than the threshold.
  * 'wr': Wareham & Ratzlaff (SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection
  * Molding, eq. 11.5): the speed where the curve falls to min + 2.5% of (max − min) relative viscosity.
@@ -50,6 +57,8 @@ export interface ViscosityResult {
    * injection speed, the setting on the press, so switching the display axis never changes it.
    */
   flatSpeed: number | null
+  /** Readings were monotone-smoothed before the level-off rule was applied. */
+  smooth: boolean
   /** Wareham & Ratzlaff target relative viscosity (method 'wr'). */
   selectedViscosity: number | null
   /** Slowest fill time is at least 10 s or 40 times the fastest, the range the W&R rule expects. */
@@ -118,7 +127,8 @@ export const DEFAULT_FLAT_THRESHOLD = 10
 export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?: number): ViscosityResult {
   const threshold = (v.threshold ?? DEFAULT_FLAT_THRESHOLD) / 100
   const xAxis: ViscosityAxis = v.xAxis ?? 'speed'
-  const method: ViscosityMethod = v.method ?? 'step'
+  const method: ViscosityMethod = v.method ?? 'wr'
+  const smooth = v.smooth !== false
   const raw = v.rows
     .flatMap((r, rowIndex) =>
       finite(r.speed) && finite(r.fillTime) && finite(r.pressure) && r.fillTime! > 0
@@ -134,12 +144,17 @@ export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?:
   })
   // Exclude pressure-limited points from the level-off check when enough reliable points remain.
   const reliable = points.filter((p) => !p.pressureLimited)
-  const active = reliable.length >= 3 ? reliable : points
+  const used = reliable.length >= 3 ? reliable : points
+  // Smooth noisy readings so viscosity never rises with speed (shear thinning), then judge level-off
+  // on the smoothed values. No curve shape is assumed, so it can't fail to level off on its own.
+  const smoothedValues = smooth ? isotonicDecreasing(used.map((p) => p.viscosity)) : used.map((p) => p.viscosity)
+  used.forEach((p, i) => (p.smoothed = smoothedValues[i]))
+  const active = used.map((p) => ({ ...p, viscosity: p.smoothed! }))
   const fillTimes = active.map((p) => p.fillTime)
   const wideRange = fillTimes.length > 0 && (Math.max(...fillTimes) >= 10 || Math.max(...fillTimes) >= 40 * Math.min(...fillTimes))
   const speeds = active.map((p) => p.speed)
   const onAxis = (speed: number | null) => (speed === null ? null : xAxis === 'shear' ? shearAtSpeed(active, speed) : speed)
-  const base = { points, xAxis, method, wideRange }
+  const base = { points, xAxis, method, smooth, wideRange }
 
   if (method === 'wr') {
     const wr = warehamRatzlaff(active)
@@ -275,14 +290,15 @@ export function pressureDrop(p: NonNullable<Guide['pressureDrop']>, maxPressure:
 export interface GateSealCavity {
   /** 0-based cavity index. */
   cavity: number
-  points: { time: number; weight: number }[]
+  /** Measured weights, with `smoothed`: the monotone (never falling) fit the seal rule reads. */
+  points: { time: number; weight: number; smoothed: number }[]
   sealTime: number | null
   stillRising: boolean
 }
 
 export interface GateSealResult {
   /** Points of the governing cavity (the one that seals last). */
-  points: { time: number; weight: number }[]
+  points: { time: number; weight: number; smoothed: number }[]
   /** First hold time after which the weight stays within the tolerance of its maximum (latest across cavities). */
   sealTime: number | null
   /** Seal time plus a margin: 10% of it, at least 1 s (Kulkarni p205; Johnson p264). */
@@ -308,19 +324,23 @@ export function gateSealWeight(r: { weight: number | null; others?: (number | nu
 
 const withSealMargin = (t: number) => upToTenth(t + Math.max(MIN_SEAL_MARGIN, t * 0.1))
 
-function gateSealCavity(points: { time: number; weight: number }[], g: NonNullable<Guide['gateSeal']>, cavity: number): GateSealCavity {
+function gateSealCavity(raw: { time: number; weight: number }[], g: NonNullable<Guide['gateSeal']>, cavity: number): GateSealCavity {
+  // Part weight can only rise with hold time, so a dip is noise: smooth it out before reading the seal.
+  const fitted = g.smooth === false ? raw.map((p) => p.weight) : isotonicIncreasing(raw.map((p) => p.weight))
+  const points = raw.map((p, i) => ({ ...p, smoothed: fitted[i] }))
   const none = { cavity, points, sealTime: null, stillRising: false }
   if (points.length < 3) return none
   const fraction = (g.tolerance ?? DEFAULT_SEAL_TOLERANCE) / 100
-  const max = Math.max(...points.map((p) => p.weight))
+  const w = points.map((p) => p.smoothed)
+  const max = Math.max(...w)
   const tol = max * fraction
   const n = points.length
   // Anchor at the last point within tolerance of the maximum so slight downward noise at the end doesn't shift seal time.
   let end = n - 1
-  while (end > 0 && points[end].weight < max - tol) end--
+  while (end > 0 && w[end] < max - tol) end--
   let idx = end
-  while (idx > 0 && points[idx - 1].weight >= max - tol) idx--
-  const stillRising = idx === n - 1 && points[n - 1].weight - points[n - 2].weight > tol
+  while (idx > 0 && w[idx - 1] >= max - tol) idx--
+  const stillRising = idx === n - 1 && w[n - 1] - w[n - 2] > tol
   if (stillRising) return { ...none, stillRising }
   return { ...none, sealTime: points[idx].time }
 }
@@ -354,7 +374,8 @@ export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): Ga
 // 5. Cooling time ----------------------------------------------------------------------------
 
 export interface CoolingResult {
-  points: { time: number; value: number }[]
+  /** Measured values, with `smoothed`: the monotone fit (one direction only) the rule reads. */
+  points: { time: number; value: number; smoothed: number }[]
   /** Shortest cooling time from which every longer time is in spec (or stable without a spec). */
   shortest: number | null
   basis: 'spec' | 'stable' | null
@@ -366,23 +387,26 @@ export interface CoolingResult {
 export const STABLE_FRACTION = 0.05
 
 export function coolingTime(c: NonNullable<Guide['cooling']>): CoolingResult {
-  const points = c.rows
+  const raw = c.rows
     .filter((r) => finite(r.time) && finite(r.value))
     .map((r) => ({ time: r.time!, value: r.value! }))
     .sort((a, b) => a.time - b.time)
+  // A dimension moves one way as cooling time grows; smooth it in whichever direction fits best.
+  const values = raw.map((p) => p.value)
+  const fitted = c.smooth === false || raw.length < 3 ? values : isotonicAuto(values, values.at(-1)! >= values[0] ? 'up' : 'down').values
+  const points = raw.map((p, i) => ({ ...p, smoothed: fitted[i] }))
   if (points.length < 3) return { points, shortest: null, basis: null, unbracketed: false }
   const hasSpec = c.specLow !== undefined || c.specHigh !== undefined
   const basis = hasSpec ? 'spec' : 'stable'
   const ok = hasSpec
     ? (v: number) => (c.specLow === undefined || v >= c.specLow) && (c.specHigh === undefined || v <= c.specHigh)
     : (() => {
-        const values = points.map((p) => p.value)
-        const range = Math.max(...values) - Math.min(...values)
-        const final = values.at(-1)!
+        const range = Math.max(...fitted) - Math.min(...fitted)
+        const final = fitted.at(-1)!
         return (v: number) => Math.abs(v - final) <= STABLE_FRACTION * range
       })()
   let idx = points.length
-  while (idx > 0 && ok(points[idx - 1].value)) idx--
+  while (idx > 0 && ok(points[idx - 1].smoothed)) idx--
   const shortest = idx < points.length ? points[idx].time : null
   return { points, shortest, basis, unbracketed: hasSpec && idx === 0 }
 }

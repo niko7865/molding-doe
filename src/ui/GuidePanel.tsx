@@ -115,6 +115,26 @@ function PercentField({ label, value, units, onChange, hint }: { label: string; 
   )
 }
 
+type SmoothKey = 'viscosity' | 'gateSeal' | 'cooling'
+
+/** Turns monotone smoothing of noisy readings on or off for a study (on by default). */
+function SmoothToggle<K extends SmoothKey>({ study, ws, k, hint }: { study: Study; ws: Workspace; k: K; hint: string }) {
+  const g = study.guide?.[k] ?? DEFAULTS[k](study)
+  return (
+    <div className="row">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={g.smooth !== false}
+          onChange={(e) => patchGuide(ws, k, DEFAULTS[k](study), (x) => ({ ...x, smooth: e.target.checked ? undefined : false }))}
+        />
+        Smooth noisy readings
+      </label>
+      <span className="muted small grow">{hint}</span>
+    </div>
+  )
+}
+
 interface Column<R> {
   label: string
   quantity: Quantity
@@ -203,7 +223,8 @@ function ViscosityResultView({ study }: { study: Study }) {
         xLabel={byShear ? 'Effective shear rate, 1 / fill time (1/s)' : `Injection speed (${unitLabel('speed', study.units)})`}
         yLabel={`Relative viscosity (${viscosityUnit(study)})`}
         legend={limited.length > 0 ? ['Usable', 'Pressure-limited'] : undefined}
-        connect
+        connect={!r.smooth}
+        curve={r.smooth ? r.points.flatMap((p) => (p.smoothed === undefined ? [] : [{ x: xVal(p), y: visc(p.smoothed) }])) : undefined}
         vline={
           r.flatFrom !== null
             ? { x: byShear ? r.flatFrom : toDisplay(r.flatFrom, 'speed', study.units), label: 'Levels off' }
@@ -216,7 +237,7 @@ function ViscosityResultView({ study }: { study: Study }) {
               r.method === 'wr'
                 ? `By the Wareham & Ratzlaff rule (Johnson eq. 11.5), the curve falls to ${fmt(visc(r.selectedViscosity!))} ${viscosityUnit(study)}, 2.5% of its range above the minimum, at ${flatLabel}.`
                 : `Viscosity levels off from ${flatLabel}: each faster step changes it by less than ${pct(g.threshold ?? DEFAULT_FLAT_THRESHOLD)}.`
-            } Set the injection speed close to this knee. Go faster only if the part needs it: inject as fast as needed, not as fast as possible, and back off for burns, jetting, gate blush or flash.`
+            }${r.smooth ? ' The line shows the readings smoothed so viscosity never rises with speed; the rule reads that line.' : ''} Set the injection speed close to this knee. Go faster only if the part needs it: inject as fast as needed, not as fast as possible, and back off for burns, jetting, gate blush or flash.`
           : r.method === 'wr'
             ? r.points.length >= 3
               ? 'The curve doesn’t fall to the Wareham & Ratzlaff target in the speeds tested. Add faster speeds if the press allows.'
@@ -246,8 +267,8 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
   const xAxis = g.xAxis ?? 'speed'
   type Row = (typeof g.rows)[number]
   const set = (rows: Row[]) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, rows }))
-  const method = g.method ?? 'step'
-  const setMethod = (m: 'step' | 'wr') => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, method: m === 'step' ? undefined : 'wr' }))
+  const method = g.method ?? 'wr'
+  const setMethod = (m: 'step' | 'wr') => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, method: m === 'wr' ? undefined : 'step' }))
   const setAxis = (axis: 'speed' | 'shear') => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, xAxis: axis === 'speed' ? undefined : 'shear' }))
   const pointsByRow = new Map(r.points.map((p) => [p.rowIndex, p]))
   return (
@@ -256,11 +277,11 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
       <fieldset className="field">
         <legend>How to pick the speed</legend>
         <div className="segmented">
-          <button className={method === 'step' ? 'active' : ''} aria-pressed={method === 'step'} onClick={() => setMethod('step')}>
-            Level-off change
-          </button>
           <button className={method === 'wr' ? 'active' : ''} aria-pressed={method === 'wr'} onClick={() => setMethod('wr')}>
             Wareham &amp; Ratzlaff
+          </button>
+          <button className={method === 'step' ? 'active' : ''} aria-pressed={method === 'step'} onClick={() => setMethod('step')}>
+            Level-off change
           </button>
         </div>
       </fieldset>
@@ -273,8 +294,14 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
           hint="Viscosity counts as leveled off once each faster step changes it by less than this. 10% is typical. Worked out against injection speed whichever axis is shown."
         />
       ) : (
-        <p className="muted small">Picks the speed where relative viscosity falls to its minimum plus 2.5% of its range (Wareham &amp; Ratzlaff, SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection Molding, eq. 11.5). Run speeds each about 2/3 of the one before, down to a fill time of 10 s or 40 times the fastest.</p>
+        <p className="muted small">Picks the speed where relative viscosity falls to its minimum plus 2.5% of its range, so it is judged against the curve’s whole drop and always lands inside the speeds tested (Wareham &amp; Ratzlaff, SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection Molding, eq. 11.5). Run speeds each about 2/3 of the one before, down to a fill time of 10 s or 40 times the fastest.</p>
       )}
+      <SmoothToggle
+        study={study}
+        ws={ws}
+        k="viscosity"
+        hint="Averages out readings that go the wrong way (viscosity rising with speed) before the rule is applied. It assumes no curve shape, so noise or a few speeds can’t stop the curve from leveling off."
+      />
       <RowsTable<Row>
         study={study}
         rows={g.rows}
@@ -576,7 +603,8 @@ function GateSealResultView({ study }: { study: Study }) {
         points={r.cavities.flatMap((cav, i) => cav.points.map((p) => ({ x: p.time, y: mass(p.weight), highlight: i === r.governing, label: multi ? `Cavity ${cav.cavity + 1}` : undefined })))}
         xLabel="Hold time (s)"
         yLabel={`Part weight (${unitLabel('mass', study.units)})`}
-        connect={!multi}
+        connect={!multi && g.smooth === false}
+        curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: mass(p.smoothed) }))}
         vline={r.sealTime !== null ? { x: r.sealTime, label: 'Gate sealed' } : undefined}
       />
       <Suggestion tone={r.stillRising ? 'warn' : 'info'}>
@@ -613,6 +641,12 @@ function GateSealStudy({ study, ws }: { study: Study; ws: Workspace }) {
         units={study.units}
         onChange={(tolerance) => patchGuide(ws, 'gateSeal', DEFAULTS.gateSeal(study), (x) => ({ ...x, tolerance }))}
         hint={`The gate counts as sealed once the part weight stays within this much of its maximum. 0.1% is typical.${study.cavities > 1 ? ' Weigh every cavity: the one that seals last sets the hold time, and different seal times between cavities can point to a tooling problem.' : ''}`}
+      />
+      <SmoothToggle
+        study={study}
+        ws={ws}
+        k="gateSeal"
+        hint={`Part weight can only rise with hold time, so a reading that dips is averaged with its neighbours before the seal time is read.${study.cavities > 1 ? ' The line follows the cavity that seals last.' : ''}`}
       />
       <RowsTable<Row>
         study={study}
@@ -656,7 +690,8 @@ function CoolingResultView({ study }: { study: Study }) {
         points={r.points.map((p) => ({ x: p.time, y: d(p.value)!, highlight: true }))}
         xLabel="Cooling time (s)"
         yLabel={unit ? `${g.label || 'Measurement'} (${unit})` : g.label || 'Measurement'}
-        connect
+        connect={g.smooth === false}
+        curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: d(p.smoothed)! }))}
         band={!invalidSpec && (g.specLow !== undefined || g.specHigh !== undefined) ? [d(g.specLow), d(g.specHigh)] : undefined}
         vline={r.shortest !== null ? { x: r.shortest, label: 'Shortest' } : undefined}
       />
@@ -712,6 +747,12 @@ function CoolingStudy({ study, ws }: { study: Study; ws: Workspace }) {
       {g.specLow !== undefined && g.specHigh !== undefined && g.specLow > g.specHigh && (
         <p className="warn small">Spec low must be at or below spec high.</p>
       )}
+      <SmoothToggle
+        study={study}
+        ws={ws}
+        k="cooling"
+        hint="The measurement should move one way as cooling time grows, so readings that turn back are averaged with their neighbours before the shortest time is read."
+      />
       <RowsTable<Row>
         study={study}
         rows={g.rows}

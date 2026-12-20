@@ -13,7 +13,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
     case 'viscosity': {
       const r = viscosityCurve(g!.viscosity!, maxPressure(study))
       const byShear = r.xAxis === 'shear'
-      const stepDesc = r.method === 'wr' ? 'Wareham & Ratzlaff rule' : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`
+      const stepDesc = `${r.method === 'wr' ? 'Wareham & Ratzlaff rule' : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`}${r.smooth ? ', smoothed readings' : ''}`
       const where =
         r.flatFrom === null
           ? ''
