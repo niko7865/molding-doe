@@ -386,7 +386,21 @@ describe('separating pack and hold', () => {
         timeRows: [10, 5, 4, 3, 2].map((time, i) => ({ time, weight: [11.1, 11.1, 11.1, 11.1, 11.08][i] })),
       },
     }
-    expect(packHold(g)).toEqual({ target: 11.1, holdPressure: 5250, holdTime: 3 })
-    expect(packHold({ rows: [] })).toEqual({ target: null, holdPressure: null, holdTime: null })
+    expect(packHold(g)).toEqual({ target: 11.1, holdPressure: 5250, pressureUnbracketed: false, holdTime: 3, timeUnbracketed: false })
+    expect(packHold({ rows: [] })).toEqual({ target: null, holdPressure: null, pressureUnbracketed: false, holdTime: null, timeUnbracketed: false })
+  })
+
+  it('flags step-downs where the weight has not dropped below the pack-only weight yet', () => {
+    const g = {
+      rows: [],
+      packHold: {
+        packPressure: 8000,
+        packTime: 5,
+        packOnlyWeight: 11.1,
+        pressureRows: [{ pressure: 8000, weight: 11.23 }, { pressure: 7000, weight: 11.19 }],
+        timeRows: [{ time: 5, weight: 11.12 }, { time: 4, weight: 11.1 }],
+      },
+    }
+    expect(packHold(g)).toEqual({ target: 11.1, holdPressure: 7000, pressureUnbracketed: true, holdTime: 4, timeUnbracketed: true })
   })
 })

@@ -55,7 +55,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
       const t = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${fmt(v)} s`)
       const packText = phs && ph.target !== null ? ` Pack and hold set separately: pack ${p(phs.packPressure)} for ${t(phs.packTime)}, hold ${p(ph.holdPressure)} for ${t(ph.holdTime)}.` : ''
       const signals = r.points.length >= 3 ? packHoldSignals(g!.gateSeal!, r, study.material?.name) : null
-      const flag = !packText && signals && (signals.neverLevels || signals.creep || signals.lateJump !== null) ? ' Weight did not settle cleanly; consider separating pack and hold.' : ''
+      const flag = !packText && signals && signals.gate !== 'valve' && (signals.neverLevels || signals.creep || signals.lateJump !== null) ? ' Weight did not settle cleanly; consider separating pack and hold.' : ''
       if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${note}; suggested hold time ${fmt(r.suggested!)} s.${packText}${flag}`
       return `Gate had not sealed at the hold times tested.${packText}${flag}`
     }

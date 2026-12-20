@@ -448,8 +448,12 @@ export interface PackHoldResult {
   target: number | null
   /** Lowest hold pressure (as the press shows it) at which the part still weighs the pack-only weight. */
   holdPressure: number | null
+  /** True when every hold pressure tested still kept the pack-only weight, so the drop-off was not bracketed. */
+  pressureUnbracketed: boolean
   /** Shortest hold time from which the part keeps the pack-only weight. */
   holdTime: number | null
+  /** True when every hold time tested still kept the pack-only weight, so the drop-off was not bracketed. */
+  timeUnbracketed: boolean
 }
 
 /**
@@ -460,19 +464,24 @@ export interface PackHoldResult {
 export function packHold(g: NonNullable<Guide['gateSeal']>): PackHoldResult {
   const ph = g.packHold
   const target = ph && finite(ph.packOnlyWeight) ? ph.packOnlyWeight : null
-  if (!ph || target === null) return { target, holdPressure: null, holdTime: null }
+  if (!ph || target === null) return { target, holdPressure: null, pressureUnbracketed: false, holdTime: null, timeUnbracketed: false }
   const floor = target * (1 - (g.tolerance ?? DEFAULT_SEAL_TOLERANCE) / 100)
-  const lowest = <K extends string>(rows: ({ [k in K]: number | null } & { weight: number | null })[], key: K): number | null => {
+  const lowest = <K extends string>(
+    rows: ({ [k in K]: number | null } & { weight: number | null })[],
+    key: K,
+  ): { value: number | null; unbracketed: boolean } => {
     const pts = rows
       .filter((r) => finite(r[key]) && finite(r.weight))
       .map((r) => ({ x: r[key] as number, ok: (r.weight as number) >= floor }))
       .sort((a, b) => a.x - b.x)
-    if (!pts.length || !pts.at(-1)!.ok) return null
+    if (!pts.length || !pts.at(-1)!.ok) return { value: null, unbracketed: false }
     let i = pts.length - 1
     while (i > 0 && pts[i - 1].ok) i--
-    return pts[i].x
+    return { value: pts[i].x, unbracketed: i === 0 }
   }
-  return { target, holdPressure: lowest(ph.pressureRows, 'pressure'), holdTime: lowest(ph.timeRows, 'time') }
+  const p = lowest(ph.pressureRows, 'pressure')
+  const t = lowest(ph.timeRows, 'time')
+  return { target, holdPressure: p.value, pressureUnbracketed: p.unbracketed, holdTime: t.value, timeUnbracketed: t.unbracketed }
 }
 
 // 5. Cooling time ----------------------------------------------------------------------------

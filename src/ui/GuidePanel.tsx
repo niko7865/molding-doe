@@ -666,7 +666,9 @@ function PackHoldResultView({ study }: { study: Study }) {
     <Suggestion>
       Pack {p(ph.packPressure)} for {t(ph.packTime)}, then hold {p(r.holdPressure)} for {t(r.holdTime)}, keeping the pack-only weight of {formatValue(r.target, 'mass', study)}.
       {r.holdPressure === null && ' Step hold pressure down until the weight drops below the pack-only weight to find the hold pressure.'}
+      {r.pressureUnbracketed && ' Weight has not dropped at the lowest hold pressure tested; keep stepping hold pressure down.'}
       {r.holdTime === null && ' Step hold time down 1 s at a time until the weight drops to find the hold time.'}
+      {r.timeUnbracketed && ' Weight has not dropped at the shortest hold time tested; keep stepping hold time down.'}
     </Suggestion>
   )
 }
@@ -696,10 +698,10 @@ function PackHoldStep({ study, ws }: { study: Study; ws: Workspace }) {
       return { ...x, packHold: { pressureRows: [], timeRows: [], ...x.packHold, ...next } }
     })
   if (!ph) {
-    if (!signals?.recommend || signals.gate === 'valve') return null
+    if (g.gate === 'valve') return null
     return (
       <div className="row">
-        <button className="btn" onClick={() => patch({ packPressure: g.settings?.hold ?? null, packTime: signals.suggestedPackTime, pressureRows: [], timeRows: [] })}>
+        <button className="btn" onClick={() => patch({ packPressure: g.settings?.hold ?? null, packTime: signals?.suggestedPackTime ?? null, pressureRows: [], timeRows: [] })}>
           Separate pack and hold
         </button>
         <span className="muted small grow">Adds Kulkarni’s pack and hold procedure to this study.</span>
