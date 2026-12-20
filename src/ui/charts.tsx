@@ -590,7 +590,27 @@ function labelAnchor(x: number): 'start' | 'middle' | 'end' {
 }
 
 /** Wireframe 3D surface with a rotation control. */
-export function SurfaceChart({ title, predict, xRange, yRange, xLabel, yLabel }: { title: string; predict: (a: number, b: number) => number; xRange: [number, number]; yRange: [number, number]; xLabel: string; yLabel: string }) {
+export function SurfaceChart({
+  title,
+  predict,
+  xRange,
+  yRange,
+  xLabel,
+  yLabel,
+  zLabel,
+  format = (v) => fmt(v),
+}: {
+  title: string
+  predict: (a: number, b: number) => number
+  xRange: [number, number]
+  yRange: [number, number]
+  xLabel: string
+  yLabel: string
+  /** Name of the plotted response. */
+  zLabel?: string
+  /** Formats a factor value on the x or y axis. */
+  format?: (v: number, axis: 'x' | 'y') => string
+}) {
   const [angle, setAngle] = useState(35)
   const n = 16
   const grid: number[][] = []
@@ -602,15 +622,15 @@ export function SurfaceChart({ title, predict, xRange, yRange, xLabel, yLabel }:
   const lo = Math.min(...flat)
   const hi = Math.max(...flat)
   const rad = (angle * Math.PI) / 180
-  // Sized so the surface and axis labels stay inside the box at every angle: the labels sit at
-  // radius 1.6 in the base plane, the surface corners at √2, and heights span ±1 (base at −1.05).
+  // Sized so the surface, axes and labels stay inside the box at every angle: labels reach
+  // radius 1.85 in the base plane, the surface corners √2, and heights span ±1 (base at −1.05).
   // A fixed box keeps the page from changing length (and scrolling) while the plot rotates.
-  const scale = 130
+  const scale = 125
   const elev = 0.5
-  const zScale = 65
-  const reach = 1.6
-  const top = 24 + Math.SQRT2 * scale * elev + zScale
-  const height = Math.ceil(top + reach * scale * elev + 1.05 * zScale + 20)
+  const zScale = 62
+  const reach = 1.85
+  const top = 30 + reach * scale * elev + 1.2 * zScale
+  const height = Math.ceil(top + reach * scale * elev + 1.05 * zScale + 22)
   // Unit cube coordinates in [-1, 1], rotated about the vertical axis, then tilted.
   const project = (u: number, v: number, w: number): [number, number] => {
     const xr = u * Math.cos(rad) - v * Math.sin(rad)
@@ -624,29 +644,56 @@ export function SurfaceChart({ title, predict, xRange, yRange, xLabel, yLabel }:
     lines.push(grid[i].map((z, j) => project(u(i), u(j), zn(z)).join(',')).join(' '))
     lines.push(grid.map((col, k) => project(u(k), u(i), zn(col[i])).join(',')).join(' '))
   }
-  const base = [project(-1, -1, -1.05), project(1, -1, -1.05), project(1, 1, -1.05), project(-1, 1, -1.05)]
-  const xEnd = project(1.25, -1, -1.05)
-  const yEnd = project(-1, 1.25, -1.05)
+  const B = -1.05
+  const base = [project(-1, -1, B), project(1, -1, B), project(1, 1, B), project(-1, 1, B)]
+  // Axes run from the low corner (−1, −1) toward increasing values, with arrowheads at the high end.
+  const xAxis = [project(-1, -1, B), project(1.3, -1, B)]
+  const yAxis = [project(-1, -1, B), project(-1, 1.3, B)]
+  // The height axis stands at the low or the high-high corner, whichever is further left, so it
+  // stays clear of the factor labels at the arrow tips.
+  const corners: [number, number][] = [[-1, -1], [1, 1]]
+  const [cu, cv] = corners.reduce((best, c) => (project(c[0], c[1], B)[0] < project(best[0], best[1], B)[0] ? c : best))
+  const zAxis = [project(cu, cv, -1), project(cu, cv, 1.25)]
+  const label = (x: number, y: number, text: string, cls: string, key: string) => (
+    <text key={key} x={x} y={y} className={cls} textAnchor={labelAnchor(x)} dominantBaseline="middle">
+      {text}
+    </text>
+  )
+  const xName = project(1.5, -1, B)
+  const yName = project(-1, 1.5, B)
+  const zLo = project(cu, cv, -1)
+  const zHi = project(cu, cv, 1)
+  const zName = project(cu, cv, 1.25)
   return (
     <figure className="chart">
       <figcaption>{title}</figcaption>
       <div className="chart-box">
-        <svg className="surface-svg" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`${title}: values from ${fmt(lo)} to ${fmt(hi)}`}>
+        <svg className="surface-svg" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`${title}: ${zLabel ?? 'values'} from ${fmt(lo)} to ${fmt(hi)}; ${xLabel} from ${format(xRange[0], 'x')} to ${format(xRange[1], 'x')}; ${yLabel} from ${format(yRange[0], 'y')} to ${format(yRange[1], 'y')}`}>
+          <defs>
+            <marker id="surface-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" className="surface-arrowhead" />
+            </marker>
+          </defs>
           <polygon points={base.map((p) => p.join(',')).join(' ')} className="surface-base" />
+          {[xAxis, yAxis, zAxis].map((ax, i) => (
+            <line key={i} x1={ax[0][0]} y1={ax[0][1]} x2={ax[1][0]} y2={ax[1][1]} className="surface-axis" markerEnd="url(#surface-arrow)" />
+          ))}
           {lines.map((pts, i) => (
             <polyline key={i} points={pts} className="surface-line" />
           ))}
-          <text x={xEnd[0]} y={xEnd[1]} className="axis-label" textAnchor={labelAnchor(xEnd[0])}>
-            {xLabel}
-          </text>
-          <text x={yEnd[0]} y={yEnd[1]} className="axis-label" textAnchor={labelAnchor(yEnd[0])}>
-            {yLabel}
-          </text>
-          <text x={8} y={16} className="tick-label">
-            Range {fmt(lo)} to {fmt(hi)}
+          {label(xName[0], xName[1], `${xLabel}: ${format(xRange[0], 'x')} to ${format(xRange[1], 'x')}`, 'axis-label', 'xname')}
+          {label(yName[0], yName[1], `${yLabel}: ${format(yRange[0], 'y')} to ${format(yRange[1], 'y')}`, 'axis-label', 'yname')}
+          {([[zLo, lo], [zHi, hi]] as const).map(([p, v], i) => (
+            <text key={i} x={p[0] - 8} y={p[1]} className="tick-label" textAnchor="end" dominantBaseline="middle">
+              {fmt(v)}
+            </text>
+          ))}
+          <text x={zName[0]} y={zName[1] - 10} className="axis-label" textAnchor={labelAnchor(zName[0])}>
+            {zLabel ?? ''}
           </text>
         </svg>
       </div>
+      <p className="muted small">Arrows point toward higher values: each factor runs from its low setting where the two base arrows meet to its high setting at the arrowhead.</p>
       <label className="field">
         <span className="small">Rotate</span>
         <input type="range" min={0} max={360} value={angle} onChange={(e) => setAngle(Number(e.target.value))} />

@@ -375,7 +375,16 @@ export function FactorPlots({ a, study, forReport }: { a: SeriesAnalysis; study:
         </div>
       )}
       {quadratic && k >= 2 && !forReport && (
-        <SurfaceChart title="Response surface" predict={surfacePredict} xRange={region.bounds[ax]} yRange={region.bounds[ay]} xLabel={factors[ax].name} yLabel={factors[ay].name} />
+        <SurfaceChart
+          title="Response surface"
+          predict={surfacePredict}
+          xRange={region.bounds[ax]}
+          yRange={region.bounds[ay]}
+          xLabel={factors[ax].name}
+          yLabel={factors[ay].name}
+          zLabel={yLabel ? `${a.series.label} (${yLabel})` : a.series.label}
+          format={(c, axis) => fmtAxis(axis === 'x' ? ax : ay)(c)}
+        />
       )}
     </>
   )

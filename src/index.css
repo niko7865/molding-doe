@@ -198,6 +198,9 @@ details summary { cursor: pointer; min-height: 32px; }
 .chart .design-pt { fill: #fff; stroke: #1c2430; stroke-width: 1.5; }
 .chart .optimum-mark { stroke: var(--viz-2); stroke-width: 3; stroke-linecap: round; }
 .chart .surface-base { fill: var(--info-bg); stroke: var(--viz-axis); }
+.chart svg.surface-svg text { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.chart .surface-axis { stroke: var(--text); stroke-width: 1.5; }
+.chart .surface-arrowhead { fill: var(--text); }
 .chart .surface-line { fill: none; stroke: var(--viz-1); stroke-width: 1; opacity: 0.85; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
