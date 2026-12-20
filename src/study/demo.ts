@@ -71,8 +71,13 @@ const DEMO_GUIDE: Study['guide'] = {
     ],
   },
   gateSeal: {
+    gate: 'cold',
     settings: setup({ hold: 8000 }),
-    rows: [1, 2, 3, 4, 5, 6, 7, 8].map((time, i) => ({ time, weight: [36.9, 37.45, 37.82, 38.05, 38.17, 38.19, 38.2, 38.19][i] })),
+    rows: [1, 2, 3, 4, 5, 6, 7, 8].map((time, i) => ({
+      time,
+      weight: [36.9, 37.45, 37.82, 38.05, 38.17, 38.19, 38.2, 38.19][i],
+      others: [[36.52, 37.07, 37.44, 37.67, 37.79, 37.81, 37.82, 37.81][i]],
+    })),
   },
   cooling: {
     label: 'Boss height',
@@ -123,9 +128,13 @@ export function demoStudy(now = new Date()): Study {
     ...createStudy('Housing boss height (demo)', now),
     goal: 'Hold the 52.45 mm boss height on both cavities without flash, with a fully packed part.',
     cavities: 2,
-    machine: { name: 'Press 7 (200 ton)', maxInjectionPressure: psi(26000), maxInjectionSpeed: 200, clampForce: tons(200) },
+    shotVolume: 82,
+    projectedArea: 180,
+    cycleTime: 24,
+    machine: { name: 'Press 7 (200 ton)', maxInjectionPressure: psi(26000), maxInjectionSpeed: 200, maxShotVolume: 220, clampForce: tons(200), maxScrewRpm: 180 },
     material: {
       name: 'ABS, general purpose (demo grade)',
+      supplier: 'Demo Polymers',
       melt: { low: degF(430), high: degF(520) },
       mold: { low: degF(120), high: degF(180) },
       dryTemp: degF(180),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkMachineLimits, checkPressSizing, factorFromPreset } from './presets'
+import { checkMachineLimits, checkPressSizing, factorFromPreset, shotsInBarrel } from './presets'
 import { createStudy } from './schema'
 import { fromDisplay } from './units'
 
@@ -44,13 +44,44 @@ describe('checkMachineLimits', () => {
   })
 })
 
+describe('shotsInBarrel', () => {
+  it('divides max shot volume by shot volume and returns undefined for missing or non-positive values', () => {
+    expect(shotsInBarrel(25, 100)).toBe(4)
+    expect(shotsInBarrel(40, 100)).toBeCloseTo(2.5, 6)
+    expect(shotsInBarrel(undefined, 100)).toBeUndefined()
+    expect(shotsInBarrel(25, undefined)).toBeUndefined()
+    expect(shotsInBarrel(0, 100)).toBeUndefined()
+    expect(shotsInBarrel(-10, 100)).toBeUndefined()
+    expect(shotsInBarrel(25, 0)).toBeUndefined()
+  })
+})
+
 describe('checkPressSizing', () => {
-  it('checks shot volume against 20–80% capacity', () => {
+  it('checks shot volume against 20–80% capacity and reports shots in barrel', () => {
     const base = { ...createStudy('shot'), machine: { name: 'P1', maxShotVolume: 100 } }
     expect(checkPressSizing({ ...base, shotVolume: 15 }).shot?.verdict).toBe('low')
     expect(checkPressSizing({ ...base, shotVolume: 50 }).shot?.verdict).toBe('ok')
+    expect(checkPressSizing({ ...base, shotVolume: 50 }).shot?.shotsInBarrel).toBe(2)
     expect(checkPressSizing({ ...base, shotVolume: 85 }).shot?.verdict).toBe('high')
     expect(checkPressSizing({ ...base, shotVolume: 110 }).shot?.verdict).toBe('over')
+  })
+
+  it('computes melt residence time from shots in barrel and cycle time', () => {
+    const base = { ...createStudy('res'), machine: { name: 'P1', maxShotVolume: 100 }, shotVolume: 20, cycleTime: 30 }
+    // 100 / 20 = 5 shots in barrel; 5 * 30 s = 150 s = 2.5 min.
+    const noMax = checkPressSizing(base)
+    expect(noMax.shot?.shotsInBarrel).toBe(5)
+    expect(noMax.residence).toEqual({ shotsInBarrel: 5, cycleTime: 30, minutes: 2.5, verdict: 'ok' })
+
+    const withinMax = checkPressSizing({ ...base, material: { name: 'ABS', maxResidence: 2.5 } })
+    expect(withinMax.residence).toEqual({ shotsInBarrel: 5, cycleTime: 30, minutes: 2.5, maxMinutes: 2.5, verdict: 'ok' })
+
+    const overMax = checkPressSizing({ ...base, material: { name: 'ABS', maxResidence: 2 } })
+    expect(overMax.residence).toEqual({ shotsInBarrel: 5, cycleTime: 30, minutes: 2.5, maxMinutes: 2, verdict: 'over' })
+
+    expect(checkPressSizing({ ...base, cycleTime: undefined }).residence).toBeUndefined()
+    expect(checkPressSizing({ ...base, shotVolume: undefined }).residence).toBeUndefined()
+    expect(checkPressSizing({ ...base, machine: { name: 'P1' } }).residence).toBeUndefined()
   })
 
   it('checks clamp tonnage using 10 in² × 6,000 psi = 30 US tons', () => {

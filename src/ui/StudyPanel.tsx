@@ -283,11 +283,12 @@ function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): stri
 
 export function PressSizingChecks({ study }: { study: Study }) {
   const sizing = checkPressSizing(study)
-  if (!sizing.shot && !sizing.clamp && !sizing.needsRatio) return null
+  if (!sizing.shot && !sizing.residence && !sizing.clamp && !sizing.needsRatio) return null
   const from = sizing.clamp
     ? `${sizing.clamp.pressureSource} ${sizing.clamp.displayedPressure !== undefined ? `${formatValue(sizing.clamp.displayedPressure, 'pressure', study)} hydraulic, ${formatValue(sizing.clamp.pressure, 'pressure', study)} plastic` : formatValue(sizing.clamp.pressure, 'pressure', study)}`
     : ''
   const shotWarn = sizing.shot && sizing.shot.verdict !== 'ok'
+  const residenceWarn = sizing.residence && sizing.residence.verdict === 'over'
   const clampWarn = sizing.clamp && sizing.clamp.verdict !== 'ok'
   return (
     <div className="banner info" role="status">
@@ -301,6 +302,15 @@ export function PressSizingChecks({ study }: { study: Study }) {
                 : sizing.shot.verdict === 'low'
                   ? `Shot volume uses ${(sizing.shot.usage * 100).toFixed(0)}% of barrel capacity (below the typical 20–80% window; watch residence time and degradation).`
                   : `Shot volume uses ${(sizing.shot.usage * 100).toFixed(0)}% of barrel capacity (within the typical 20–80% window).`}
+          </p>
+        )}
+        {sizing.residence && (
+          <p className={residenceWarn ? 'warn' : undefined}>
+            {sizing.residence.verdict === 'over'
+              ? `Estimated melt residence time ${sizing.residence.minutes.toFixed(1)} min (${sizing.residence.shotsInBarrel.toFixed(1)} shots in barrel × ${formatValue(sizing.residence.cycleTime, 'time', study)} cycle) exceeds the material max of ${sizing.residence.maxMinutes} min. Use a smaller barrel or press, or shorten the cycle.`
+              : sizing.residence.maxMinutes !== undefined
+                ? `Estimated melt residence time ${sizing.residence.minutes.toFixed(1)} min (${sizing.residence.shotsInBarrel.toFixed(1)} shots in barrel × ${formatValue(sizing.residence.cycleTime, 'time', study)} cycle; within the material max of ${sizing.residence.maxMinutes} min).`
+                : `Estimated melt residence time ${sizing.residence.minutes.toFixed(1)} min (${sizing.residence.shotsInBarrel.toFixed(1)} shots in barrel × ${formatValue(sizing.residence.cycleTime, 'time', study)} cycle).`}
           </p>
         )}
         {sizing.clamp && (
@@ -385,6 +395,14 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
             units={study.units}
             min={0}
             onChange={(v) => set({ projectedArea: v !== undefined && v > 0 ? v : undefined })}
+          />
+          <NumberField
+            label="Cycle time"
+            value={study.cycleTime}
+            quantity="time"
+            units={study.units}
+            min={0}
+            onChange={(v) => set({ cycleTime: v !== undefined && v > 0 ? v : undefined })}
           />
         </div>
         <p className="muted small">

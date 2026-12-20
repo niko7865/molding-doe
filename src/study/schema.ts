@@ -294,6 +294,8 @@ export const studySchema = z.object({
   shotVolume: z.number().positive().optional(),
   /** Projected area of cavities + runner at parting line, cm². Optional, for clamp-tonnage check. */
   projectedArea: z.number().positive().optional(),
+  /** Cycle time, s. Optional, for melt residence-time check. */
+  cycleTime: z.number().positive().optional(),
   machine: machineProfileSchema.nullable(),
   /** Missing in files saved before material data existed. */
   material: materialSchema.optional(),

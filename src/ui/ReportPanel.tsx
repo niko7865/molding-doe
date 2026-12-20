@@ -212,6 +212,7 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
           <h1>{study.name || 'Untitled study'}</h1>
           <p className="muted small">
             Printed {printed} · {study.units === 'metric' ? 'Metric' : 'Imperial'} units · {study.cavities} cavit{study.cavities === 1 ? 'y' : 'ies'}
+            {study.cycleTime ? ` · cycle ${formatValue(study.cycleTime, 'time', study)}` : ''}
           </p>
           {study.machine && (
             <>

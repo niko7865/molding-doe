@@ -90,7 +90,15 @@ export interface PressSizingResult {
     shotVolume: number
     maxShotVolume: number
     usage: number
+    shotsInBarrel: number
     verdict: ShotVerdict
+  }
+  residence?: {
+    shotsInBarrel: number
+    cycleTime: number
+    minutes: number
+    maxMinutes?: number
+    verdict: 'ok' | 'over'
   }
   clamp?: {
     projectedArea: number
@@ -140,15 +148,35 @@ function peakHoldPressure(study: Study): { pressure: number; plastic?: boolean; 
   return { pressure: DEFAULT_CAVITY_PRESSURE_BAR, plastic: true, source: 'typical 5,000 psi cavity pressure' }
 }
 
-/** Checks shot volume (20–80% barrel capacity) and clamp tonnage (projected area × peak pressure) against the press. */
+/** Number of shots held in the barrel (max shot volume ÷ shot volume), or undefined when either is missing/invalid. */
+export function shotsInBarrel(shotVolume: number | undefined, maxShotVolume: number | undefined): number | undefined {
+  if (shotVolume === undefined || maxShotVolume === undefined) return undefined
+  if (!Number.isFinite(shotVolume) || !Number.isFinite(maxShotVolume) || shotVolume <= 0 || maxShotVolume <= 0) return undefined
+  return maxShotVolume / shotVolume
+}
+
+/** Checks shot volume (20–80% barrel capacity), melt residence time, and clamp tonnage (projected area × peak pressure) against the press. */
 export function checkPressSizing(study: Study): PressSizingResult {
   const m = study.machine
   if (!m) return {}
   const out: PressSizingResult = {}
-  if (study.shotVolume && m.maxShotVolume) {
+  const shots = shotsInBarrel(study.shotVolume, m.maxShotVolume)
+  if (study.shotVolume && m.maxShotVolume && shots !== undefined) {
     const usage = study.shotVolume / m.maxShotVolume
     const verdict: ShotVerdict = usage > 1 ? 'over' : usage > 0.8 ? 'high' : usage < 0.2 ? 'low' : 'ok'
-    out.shot = { shotVolume: study.shotVolume, maxShotVolume: m.maxShotVolume, usage, verdict }
+    out.shot = { shotVolume: study.shotVolume, maxShotVolume: m.maxShotVolume, usage, shotsInBarrel: shots, verdict }
+    if (study.cycleTime !== undefined && Number.isFinite(study.cycleTime) && study.cycleTime > 0) {
+      const minutes = (shots * study.cycleTime) / 60
+      const maxMinutes = study.material?.maxResidence
+      const residenceVerdict: 'ok' | 'over' = maxMinutes !== undefined && minutes > maxMinutes + 1e-6 ? 'over' : 'ok'
+      out.residence = {
+        shotsInBarrel: shots,
+        cycleTime: study.cycleTime,
+        minutes,
+        ...(maxMinutes !== undefined ? { maxMinutes } : {}),
+        verdict: residenceVerdict,
+      }
+    }
   }
   if (study.projectedArea && m.clampForce) {
     const peak = peakHoldPressure(study)

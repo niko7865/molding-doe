@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeSeries, confirmStudy, seriesList } from './analysis'
 import { DEMO_MODEL, demoStudy } from './demo'
 import { parseStudy, serializeStudy } from './file'
+import { checkPressSizing } from './presets'
 import { GUIDE_STUDIES, statusOf } from '../guide/info'
 import { gateSeal, processWindow, viscosityCurve } from '../guide/studies'
 
@@ -40,5 +41,12 @@ describe('demo study', () => {
     const w = processWindow(s.guide!.window!)
     expect(w.temp).toEqual([s.factors[0].low, s.factors[0].high])
     expect(w.hold).toEqual([s.factors[1].low, s.factors[1].high])
+  })
+
+  it('has complete press sizing and residence time checks within limits', () => {
+    const sizing = checkPressSizing(s)
+    expect(sizing.shot?.verdict).toBe('ok')
+    expect(sizing.residence?.verdict).toBe('ok')
+    expect(sizing.clamp?.verdict).toBe('ok')
   })
 })
