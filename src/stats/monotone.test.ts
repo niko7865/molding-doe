@@ -21,4 +21,8 @@ describe('isotonic smoothing', () => {
   it('respects weights', () => {
     expect(isotonicIncreasing([2, 1], [3, 1])).toEqual([1.75, 1.75])
   })
+
+  it('avoids negative zero when decreasing blocks average to zero', () => {
+    expect(Object.is(isotonicDecreasing([-1, 1])[0], 0)).toBe(true)
+  })
 })

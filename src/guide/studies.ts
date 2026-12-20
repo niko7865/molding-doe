@@ -71,7 +71,7 @@ export const PRESSURE_LIMIT_FRACTION = 0.9
 /** Slowest of `xs` from which every further step changes `values` by less than `threshold` (and doesn't trend upward). */
 function levelsOffFrom(xs: number[], values: number[], threshold: number): number | null {
   if (xs.length < 3) return null
-  if (values.at(-1)! > values[0]) return null
+  if (values.at(-1)! >= values[0]) return null
   let from: number | null = null
   for (let i = xs.length - 2; i >= 0; i--) {
     const drop = (values[i] - values[i + 1]) / values[i]
@@ -108,6 +108,7 @@ function warehamRatzlaff(points: ViscosityPoint[]): { target: number; speed: num
   const max = Math.max(...vs)
   const min = Math.min(...vs)
   const target = min + 0.025 * (max - min)
+  if (!(max > min) || points[0].viscosity <= points.at(-1)!.viscosity) return { target, speed: null }
   let speed: number | null = null
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]

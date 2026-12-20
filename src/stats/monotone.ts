@@ -22,7 +22,7 @@ export function isotonicIncreasing(ys: number[], weights?: number[]): number[] {
 
 /** Non-increasing counterpart of isotonicIncreasing. */
 export function isotonicDecreasing(ys: number[], weights?: number[]): number[] {
-  return isotonicIncreasing(ys.map((y) => -y), weights).map((y) => -y)
+  return isotonicIncreasing(ys.map((y) => -y), weights).map((y) => (y === 0 ? 0 : -y))
 }
 
 /**

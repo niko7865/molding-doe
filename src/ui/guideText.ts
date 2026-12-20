@@ -44,8 +44,12 @@ export function guideSummary(study: Study, key: GuideKey): string {
     }
     case 'gateSeal': {
       const r = gateSeal(g!.gateSeal!, study.cavities)
-      const which = r.cavities.length > 1 ? ` (cavity ${r.cavities[r.governing].cavity + 1}, the last to seal)` : ''
-      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${which}; suggested hold time ${fmt(r.suggested!)} s.`
+      const details = [
+        r.cavities.length > 1 ? `cavity ${r.cavities[r.governing].cavity + 1}, the last to seal` : null,
+        g!.gateSeal!.smooth === false ? null : 'smoothed readings',
+      ].filter(Boolean)
+      const note = details.length ? ` (${details.join(', ')})` : ''
+      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${note}; suggested hold time ${fmt(r.suggested!)} s.`
       return 'Gate had not sealed at the hold times tested.'
     }
     case 'cooling': {
@@ -54,10 +58,11 @@ export function guideSummary(study: Study, key: GuideKey): string {
         return 'Spec limits are inverted (spec low is above spec high).'
       }
       const r = coolingTime(c)
+      const note = c.smooth === false ? '' : ' (smoothed readings)'
       if (r.shortest !== null) {
         return r.unbracketed
-          ? `Every tested cooling time from ${fmt(r.shortest)} s was already in spec; test shorter times or check stability.`
-          : `Shortest acceptable cooling time about ${fmt(r.shortest)} s.`
+          ? `Every tested cooling time from ${fmt(r.shortest)} s was already in spec${note}; test shorter times or check stability.`
+          : `Shortest acceptable cooling time about ${fmt(r.shortest)} s${note}.`
       }
       return 'No acceptable cooling time found in the range tested.'
     }

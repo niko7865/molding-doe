@@ -50,6 +50,20 @@ describe('viscosity curve', () => {
     expect(r.flatSpeed).toBeLessThan(90)
   })
 
+  it('returns null when viscosity is flat or rising across the speeds tested', () => {
+    const flat = [10, 20, 40].map((speed) => ({ speed, fillTime: 1, pressure: 600 }))
+    const rising = [10, 20, 40].map((speed, i) => ({ speed, fillTime: 1, pressure: [500, 600, 700][i] }))
+    for (const rows of [flat, rising]) {
+      for (const method of ['wr', 'step'] as const) {
+        for (const smooth of [true, false]) {
+          const r = viscosityCurve({ ratio: 1, method, smooth, rows })
+          expect(r.flatSpeed).toBeNull()
+          expect(r.flatFrom).toBeNull()
+        }
+      }
+    }
+  })
+
   it('flags pressure-limited points at or above 90% of press max and excludes them from level-off', () => {
     // Pressure-limited final point (≥ 90% of press max 1000) is marked and excluded from the level-off check.
     const capped = [
