@@ -17,6 +17,26 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
       guide: { ...guide, window: { ...window, temperature: 'melt', rows: rows.map(({ melt, ...r }) => ({ ...r, temp: melt })) } },
     }
   },
+  // 2 → 3: the intensification ratio moves from the viscosity and pressure drop studies to the press.
+  // A study ratio above 1 meant a hydraulic readout; the press takes it unless it already has its own.
+  2: (raw) => {
+    const guide = raw.guide as Record<string, Record<string, unknown> | undefined> | undefined
+    if (!guide) return raw
+    const ratios: number[] = []
+    const next = { ...guide }
+    for (const key of ['viscosity', 'pressureDrop']) {
+      const entry = guide[key]
+      if (!entry) continue
+      const { ratio, ...rest } = entry
+      if (typeof ratio === 'number' && ratio > 1) ratios.push(ratio)
+      next[key] = rest
+    }
+    let machine = raw.machine as Record<string, unknown> | null | undefined
+    if (ratios.length && !(machine?.pressureDisplay === 'hydraulic' && typeof machine.intensificationRatio === 'number')) {
+      machine = { name: '', ...(machine ?? {}), pressureDisplay: 'hydraulic', intensificationRatio: Math.max(...ratios) }
+    }
+    return { ...raw, guide: next, ...(machine !== undefined ? { machine } : {}) }
+  },
 }
 
 export class StudyFileError extends Error {}

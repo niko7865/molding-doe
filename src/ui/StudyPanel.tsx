@@ -165,7 +165,6 @@ function conflictLabel(c: Conflict, study: Study): string {
 
 function guideOptionSummary(entry: Record<string, unknown>, study: Study): string {
   const parts: string[] = []
-  if (entry.ratio !== undefined) parts.push(`ratio ${entry.ratio}`)
   if (entry.threshold !== undefined) parts.push(`threshold ${entry.threshold}%`)
   if (entry.xAxis !== undefined) parts.push(`x-axis ${entry.xAxis}`)
   if (entry.method !== undefined) parts.push(`method ${entry.method === 'wr' ? 'Wareham & Ratzlaff' : String(entry.method)}`)

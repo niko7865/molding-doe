@@ -1,5 +1,5 @@
 import { balanceVerdict, coolingTime, cavityBalance, DEFAULT_ALLOWABLE_IMBALANCE, DEFAULT_FLAT_THRESHOLD, gateSeal, packHold, packHoldSignals, pressureDrop, processWindow, viscosityCurve, type GuideKey } from '../guide/studies'
-import { maxPressure } from '../guide/info'
+import { maxPressure, pressRatio } from '../guide/info'
 import type { Study } from '../study/schema'
 import { fmt } from './chartUtils'
 import { formatValue } from './format'
@@ -11,7 +11,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
   const g = study.guide
   switch (key) {
     case 'viscosity': {
-      const r = viscosityCurve(g!.viscosity!, maxPressure(study))
+      const r = viscosityCurve(g!.viscosity!, maxPressure(study), pressRatio(study))
       const byShear = r.xAxis === 'shear'
       const stepDesc = `${r.method === 'wr' ? 'Wareham & Ratzlaff rule' : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`}${r.smooth ? ', smoothed readings' : ''}`
       const where =
@@ -37,7 +37,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
       return `Cavity spread ${r.imbalance!.toFixed(1)}% of average, worst cavity ${r.maxVariation!.toFixed(1)}% from average (${note}).`
     }
     case 'pressureDrop': {
-      const r = pressureDrop(g!.pressureDrop!, maxPressure(study))
+      const r = pressureDrop(g!.pressureDrop!, maxPressure(study), pressRatio(study))
       if (r.usage === null) return 'Press maximum not entered.'
       const suffix = r.verdict === 'limited' ? ': pressure-limited' : r.verdict === 'tight' ? ': tight headroom' : ''
       return `Fill uses ${(r.usage * 100).toFixed(0)}% of the press maximum${suffix}.`

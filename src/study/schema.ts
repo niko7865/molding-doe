@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 const quantity = z.enum([
   'temperature',
@@ -176,8 +176,9 @@ const guideBase = {
 }
 
 /**
- * Pre-DOE studies (scientific molding). All values metric. Pressures are plastic pressures:
- * readings are multiplied by `ratio`, the intensification ratio (1 on presses that show plastic pressure).
+ * Pre-DOE studies (scientific molding). All values metric. Pressures are stored as the press shows
+ * them; the viscosity and pressure drop studies multiply them by the press's intensification ratio
+ * (machine.intensificationRatio on a hydraulic readout, else 1) to get plastic pressure.
  */
 export const guideSchema = z.object({
   /** `threshold`: viscosity change, in percent, below which the curve counts as level (default 10). `xAxis`: 'speed' (default) or 'shear' (1 / fill time). */
@@ -185,7 +186,6 @@ export const guideSchema = z.object({
     .object({
       ...guideBase,
       ...smoothFlag,
-      ratio: z.number().positive(),
       threshold: z.number().positive().optional(),
       xAxis: z.enum(['speed', 'shear']).optional(),
       /** How the level-off speed is picked: 'wr' (Wareham & Ratzlaff, Johnson eq. 11.5; the default) or 'step'. */
@@ -204,7 +204,7 @@ export const guideSchema = z.object({
       series: z.array(z.object({ fill: num, weights: z.array(num) })).optional(),
     })
     .optional(),
-  pressureDrop: z.object({ ...guideBase, ratio: z.number().positive(), rows: z.array(z.object({ segment: z.string(), pressure: num })) }).optional(),
+  pressureDrop: z.object({ ...guideBase, rows: z.array(z.object({ segment: z.string(), pressure: num })) }).optional(),
   /** `tolerance`: weight change, in percent of the maximum, that counts as sealed (default 0.1). Row `weight` is cavity 1; `others` holds cavities 2, 3, …. */
   gateSeal: z
     .object({

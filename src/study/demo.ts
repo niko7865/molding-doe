@@ -38,7 +38,6 @@ function setup(p: { melt?: number; hold?: number }) {
 /** The six molding studies as a process engineer would have recorded them on this mold. */
 const DEMO_GUIDE: Study['guide'] = {
   viscosity: {
-    ratio: 1,
     settings: setup({}),
     notes: 'Fill to about 95% with hold off; plastic pressure from the press screen.',
     rows: [
@@ -63,7 +62,6 @@ const DEMO_GUIDE: Study['guide'] = {
     ],
   },
   pressureDrop: {
-    ratio: 1,
     settings: setup({ hold: 8000 }),
     rows: [
       { segment: 'Nozzle (air shot)', pressure: psi(2600) },

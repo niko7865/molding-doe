@@ -1,4 +1,4 @@
-import { GUIDE_STUDIES, maxPressure } from '../guide/info'
+import { GUIDE_STUDIES, maxPressure, pressRatio } from '../guide/info'
 import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
@@ -100,7 +100,7 @@ export function guideSheets(study: Study): Sheet[] {
   const tUnit = unitLabel('temperature', u)
 
   if (g.viscosity && !g.viscosity.skipped) {
-    const r = viscosityCurve(g.viscosity, maxPressure(study))
+    const r = viscosityCurve(g.viscosity, maxPressure(study), pressRatio(study))
     if (r.points.length) {
       out.push({
         name: 'Viscosity curve',
@@ -154,7 +154,7 @@ export function guideSheets(study: Study): Sheet[] {
   }
 
   if (g.pressureDrop && !g.pressureDrop.skipped) {
-    const r = pressureDrop(g.pressureDrop, maxPressure(study))
+    const r = pressureDrop(g.pressureDrop, maxPressure(study), pressRatio(study))
     if (r.segments.length) {
       out.push({
         name: 'Pressure drop',

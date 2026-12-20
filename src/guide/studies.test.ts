@@ -7,17 +7,17 @@ describe('viscosity curve', () => {
     const speeds = [10, 20, 40, 60, 80, 100]
     const fill = [4, 2, 1, 0.66, 0.5, 0.4]
     const hyd = [40, 52, 66, 90, 115, 141]
-    const r = viscosityCurve({ ratio: 10, method: 'step', rows: speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] })) })
+    const r = viscosityCurve({ method: 'step', rows: speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] })) }, undefined, 10)
     expect(r.points[0].viscosity).toBeCloseTo(40 * 10 * 4, 9)
     expect(r.points[0].pressure).toBe(400)
     expect(r.points[1].drop).toBeCloseTo(1 - 1040 / 1600, 9)
     // 660 → 594 is a 10% step; 594 → 575 → 564 are under 10%, so it levels off from 60 mm/s.
     expect(r.flatFrom).toBe(60)
     const rows = speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] }))
-    expect(viscosityCurve({ ratio: 10, method: 'step', threshold: 15, rows }).flatFrom).toBe(40)
-    expect(viscosityCurve({ ratio: 10, method: 'step', threshold: 3, rows }).flatFrom).toBe(80)
+    expect(viscosityCurve({ method: 'step', threshold: 15, rows }, undefined, 10).flatFrom).toBe(40)
+    expect(viscosityCurve({ method: 'step', threshold: 3, rows }, undefined, 10).flatFrom).toBe(80)
     // Wareham & Ratzlaff is the default: min 564 + 2.5% of (1600 − 564) = 589.9, crossed between 60 and 80.
-    const wr = viscosityCurve({ ratio: 10, rows })
+    const wr = viscosityCurve({ rows }, undefined, 10)
     expect(wr.method).toBe('wr')
     expect(wr.selectedViscosity).toBeCloseTo(564 + 0.025 * (1600 - 564), 6)
     expect(wr.flatFrom).toBeGreaterThan(60)
@@ -30,13 +30,13 @@ describe('viscosity curve', () => {
     const fill = [4, 2, 1.15, 0.8, 0.58, 0.45]
     const visc = [1600, 1120, 828, 760, 700, 780]
     const rows = speeds.map((speed, i) => ({ speed, fillTime: fill[i], pressure: visc[i] / fill[i] }))
-    expect(viscosityCurve({ ratio: 1, method: 'step', smooth: false, rows }).flatFrom).toBeNull()
-    const smoothed = viscosityCurve({ ratio: 1, method: 'step', rows })
+    expect(viscosityCurve({ method: 'step', smooth: false, rows }).flatFrom).toBeNull()
+    const smoothed = viscosityCurve({ method: 'step', rows })
     expect(smoothed.smooth).toBe(true)
     // 700 and 780 pool to 740, so viscosity never rises with speed.
     expect(smoothed.points.map((p) => Math.round(p.smoothed!))).toEqual([1600, 1120, 828, 760, 740, 740])
     expect(smoothed.flatFrom).toBe(35)
-    expect(viscosityCurve({ ratio: 1, rows }).flatFrom).not.toBeNull()
+    expect(viscosityCurve({ rows }).flatFrom).not.toBeNull()
   })
 
   it('finds the knee of the demo study', async () => {
@@ -56,7 +56,7 @@ describe('viscosity curve', () => {
     for (const rows of [flat, rising]) {
       for (const method of ['wr', 'step'] as const) {
         for (const smooth of [true, false]) {
-          const r = viscosityCurve({ ratio: 1, method, smooth, rows })
+          const r = viscosityCurve({ method, smooth, rows })
           expect(r.flatSpeed).toBeNull()
           expect(r.flatFrom).toBeNull()
         }
@@ -73,13 +73,13 @@ describe('viscosity curve', () => {
       { speed: 60, fillTime: 0.67, pressure: 800 },
       { speed: 100, fillTime: 0.6, pressure: 910 },
     ]
-    const limited = viscosityCurve({ ratio: 1, rows: capped }, 1000)
+    const limited = viscosityCurve({ rows: capped }, 1000)
     expect(limited.points.at(-1)!.pressureLimited).toBe(true)
     expect(limited.points.slice(0, -1).every((p) => !p.pressureLimited)).toBe(true)
   })
 
   it('ignores incomplete rows and sorts by speed', () => {
-    const r = viscosityCurve({ ratio: 1, rows: [{ speed: 50, fillTime: 1, pressure: 500 }, { speed: null, fillTime: 2, pressure: 1 }, { speed: 20, fillTime: 2, pressure: 400 }] })
+    const r = viscosityCurve({ rows: [{ speed: 50, fillTime: 1, pressure: 500 }, { speed: null, fillTime: 2, pressure: 1 }, { speed: 20, fillTime: 2, pressure: 400 }] })
     expect(r.points.map((p) => p.speed)).toEqual([20, 50])
     expect(r.flatFrom).toBeNull()
   })
@@ -93,8 +93,8 @@ describe('viscosity curve', () => {
       const visc = 500 + 240 * s ** -1.2
       return { speed: speeds[i], fillTime: ft, pressure: visc / ft }
     })
-    const r = viscosityCurve({ ratio: 1, xAxis: 'shear', rows })
-    const bySpeed = viscosityCurve({ ratio: 1, rows })
+    const r = viscosityCurve({ xAxis: 'shear', rows })
+    const bySpeed = viscosityCurve({ rows })
     expect(r.xAxis).toBe('shear')
     expect(bySpeed.flatSpeed).not.toBeNull()
     expect(r.flatSpeed).toBe(bySpeed.flatSpeed)
@@ -111,8 +111,8 @@ describe('viscosity curve', () => {
   ].map(([inS, ft, psi]) => ({ speed: inS * 25.4, fillTime: ft, pressure: psi / 14.503773773 }))
 
   it('gives the same level-off speed on either axis for Kulkarni Table 8.1', () => {
-    const a = viscosityCurve({ ratio: 10.5, rows: KULKARNI_8_1 })
-    const b = viscosityCurve({ ratio: 10.5, xAxis: 'shear', rows: KULKARNI_8_1 })
+    const a = viscosityCurve({ rows: KULKARNI_8_1 }, undefined, 10.5)
+    const b = viscosityCurve({ xAxis: 'shear', rows: KULKARNI_8_1 }, undefined, 10.5)
     expect(a.flatSpeed).not.toBeNull()
     expect(b.flatSpeed).toBe(a.flatSpeed)
   })
@@ -123,7 +123,7 @@ describe('viscosity curve', () => {
       [11.8, 0.21, 13600], [7.87, 0.3, 12320], [5.25, 0.44, 10650], [3.5, 0.65, 9500], [2.34, 0.98, 8450], [1.56, 1.41, 7850],
       [1.04, 2.25, 7120], [0.69, 3.22, 6610], [0.46, 4.5, 6350], [0.31, 7.54, 6550], [0.21, 11.24, 7220],
     ].map(([inS, ft, psi]) => ({ speed: inS * 25.4, fillTime: ft, pressure: psi / 14.503773773 }))
-    const r = viscosityCurve({ ratio: 1, method: 'wr', rows })
+    const r = viscosityCurve({ method: 'wr', rows })
     expect(r.method).toBe('wr')
     expect(r.wideRange).toBe(true)
     expect(r.flatSpeed! / 25.4).toBeCloseTo(5.1, 1)
@@ -132,7 +132,6 @@ describe('viscosity curve', () => {
 
   it('tracks distinct rowIndex values when duplicate speed and fillTime rows are present', () => {
     const r = viscosityCurve({
-      ratio: 1,
       rows: [
         { speed: 20, fillTime: 2, pressure: 500 },
         { speed: 20, fillTime: 2, pressure: 450 },
@@ -184,7 +183,7 @@ describe('cavity balance', () => {
 
 describe('pressure drop', () => {
   it('converts readings to plastic pressure and flags a pressure-limited process', () => {
-    const r = pressureDrop({ ratio: 10, rows: [{ segment: 'Nozzle', pressure: 30 }, { segment: 'Runner', pressure: 80 }, { segment: 'Part', pressure: 165 }] }, 1800)
+    const r = pressureDrop({ rows: [{ segment: 'Nozzle', pressure: 30 }, { segment: 'Runner', pressure: 80 }, { segment: 'Part', pressure: 165 }] }, 1800, 10)
     expect(r.segments.map((s) => s.drop)).toEqual([300, 500, 850])
     expect(r.usage).toBeCloseTo(1650 / 1800, 9)
     expect(r.verdict).toBe('limited')
@@ -192,10 +191,10 @@ describe('pressure drop', () => {
   })
 
   it('flags non-increasing segment pressures and requires at least two segments for done status', () => {
-    const r = pressureDrop({ ratio: 1, rows: [{ segment: 'Nozzle', pressure: 500 }, { segment: 'Runner', pressure: 400 }] }, 1800)
+    const r = pressureDrop({ rows: [{ segment: 'Nozzle', pressure: 500 }, { segment: 'Runner', pressure: 400 }] }, 1800)
     expect(r.nonIncreasing).toBe(true)
-    expect(guideStatus({ pressureDrop: { ratio: 1, rows: [{ segment: 'Nozzle', pressure: 500 }] } }, 'pressureDrop', 1)).toBe('open')
-    expect(guideStatus({ pressureDrop: { ratio: 1, rows: [{ segment: 'Nozzle', pressure: 500 }, { segment: 'Runner', pressure: 900 }] } }, 'pressureDrop', 1)).toBe('done')
+    expect(guideStatus({ pressureDrop: { rows: [{ segment: 'Nozzle', pressure: 500 }] } }, 'pressureDrop', 1)).toBe('open')
+    expect(guideStatus({ pressureDrop: { rows: [{ segment: 'Nozzle', pressure: 500 }, { segment: 'Runner', pressure: 900 }] } }, 'pressureDrop', 1)).toBe('done')
   })
 })
 

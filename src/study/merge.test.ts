@@ -83,7 +83,7 @@ describe('mergeStudies', () => {
     const theirs: Study = {
       ...base,
       guide: {
-        viscosity: { ratio: 1, rows: [{ speed: 20, fillTime: 2, pressure: 500 }, { speed: 50, fillTime: 0.8, pressure: 700 }, { speed: 80, fillTime: 0.5, pressure: 900 }] },
+        viscosity: { rows: [{ speed: 20, fillTime: 2, pressure: 500 }, { speed: 50, fillTime: 0.8, pressure: 700 }, { speed: 80, fillTime: 0.5, pressure: 900 }] },
         gateSeal: { rows: [{ time: 1, weight: 30.2 }, { time: 2, weight: 31.1 }, { time: 3, weight: 31.1 }] },
       },
       analysis: {
@@ -110,7 +110,6 @@ describe('mergeStudies', () => {
       ...base,
       guide: {
         viscosity: {
-          ratio: 1,
           notes: 'Engineer setup',
           settings: { melt: 235 },
           rows: [{ speed: null, fillTime: null, pressure: null }],
@@ -125,7 +124,6 @@ describe('mergeStudies', () => {
       ...base,
       guide: {
         viscosity: {
-          ratio: 1,
           settings: { moldMoving: 60 },
           rows: [
             { speed: 20, fillTime: 2, pressure: 500 },
@@ -152,7 +150,6 @@ describe('mergeStudies', () => {
       ...base,
       guide: {
         viscosity: {
-          ratio: 1,
           notes: 'Lot A',
           settings: { melt: 235, moldMoving: 55 },
           rows: [{ speed: 20, fillTime: 2, pressure: 500 }],
@@ -163,7 +160,6 @@ describe('mergeStudies', () => {
       ...base,
       guide: {
         viscosity: {
-          ratio: 1,
           notes: 'Lot B',
           settings: { melt: 240, nozzle: 230 },
           rows: [{ speed: 20, fillTime: 2, pressure: 500 }],

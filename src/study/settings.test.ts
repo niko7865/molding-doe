@@ -34,7 +34,7 @@ describe('process settings', () => {
 
   it('copy from the nearest earlier study that has some, minus varied ones', () => {
     const s = withGuide({
-      viscosity: { ratio: 1, rows: [], settings: { melt: degF(450) } },
+      viscosity: { rows: [], settings: { melt: degF(450) } },
       balance: { rows: [] },
       gateSeal: { rows: [], settings: { melt: degF(460), hold: psi(8000) }, customSettings: [{ id: 'a', name: 'Tip', quantity: 'temperature', value: 250 }] },
       window: { temperature: 'melt', rows: [] },
@@ -51,14 +51,14 @@ describe('process settings', () => {
 
   it('flag melt and mold temperatures outside the datasheet, not barrel set points', () => {
     const s = withGuide(
-      { viscosity: { ratio: 1, rows: [], settings: { melt: degF(530), barrelFront: degF(540), moldMoving: degF(140) } } },
+      { viscosity: { rows: [], settings: { melt: degF(530), barrelFront: degF(540), moldMoving: degF(140) } } },
       { name: 'ABS', melt: { low: degF(430), high: degF(520) }, mold: { low: degF(120), high: degF(180) } },
     )
     expect(checkSettings(s)).toMatchObject([{ kind: 'range', study: 'viscosity', setting: 'melt' }])
   })
 
   it('note a later study that drifted more than 20 °F from the viscosity curve', () => {
-    const at = (melt: number) => withGuide({ viscosity: { ratio: 1, rows: [], settings: { melt: degF(460) } }, cooling: { label: 'x', quantity: 'length', rows: [], settings: { melt: degF(melt) } } })
+    const at = (melt: number) => withGuide({ viscosity: { rows: [], settings: { melt: degF(460) } }, cooling: { label: 'x', quantity: 'length', rows: [], settings: { melt: degF(melt) } } })
     expect(checkSettings(at(480))).toEqual([])
     expect(checkSettings(at(485))).toMatchObject([{ kind: 'drift', study: 'cooling', setting: 'melt' }])
     // Skipped studies are not checked.

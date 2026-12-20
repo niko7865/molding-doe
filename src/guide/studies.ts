@@ -125,7 +125,11 @@ function warehamRatzlaff(points: ViscosityPoint[]): { target: number; speed: num
 /** Default viscosity change, in percent, below which the curve counts as level. */
 export const DEFAULT_FLAT_THRESHOLD = 10
 
-export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?: number): ViscosityResult {
+/**
+ * `ratio`: the press's intensification ratio (plastic ÷ shown pressure; 1 on presses that show
+ * plastic pressure). Readings are multiplied by it, so `maxPressure` is a plastic pressure too.
+ */
+export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?: number, ratio = 1): ViscosityResult {
   const threshold = (v.threshold ?? DEFAULT_FLAT_THRESHOLD) / 100
   const xAxis: ViscosityAxis = v.xAxis ?? 'speed'
   const method: ViscosityMethod = v.method ?? 'wr'
@@ -133,7 +137,7 @@ export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?:
   const raw = v.rows
     .flatMap((r, rowIndex) =>
       finite(r.speed) && finite(r.fillTime) && finite(r.pressure) && r.fillTime! > 0
-        ? [{ rowIndex, speed: r.speed!, fillTime: r.fillTime!, shearRate: 1 / r.fillTime!, pressure: r.pressure! * v.ratio }]
+        ? [{ rowIndex, speed: r.speed!, fillTime: r.fillTime!, shearRate: 1 / r.fillTime!, pressure: r.pressure! * ratio }]
         : [],
     )
     .sort((a, b) => a.speed - b.speed || a.shearRate - b.shearRate)
@@ -277,8 +281,9 @@ export interface PressureDropResult {
   nonIncreasing: boolean
 }
 
-export function pressureDrop(p: NonNullable<Guide['pressureDrop']>, maxPressure: number | undefined): PressureDropResult {
-  const rows = p.rows.filter((r) => finite(r.pressure)).map((r) => ({ segment: r.segment, pressure: r.pressure! * p.ratio }))
+/** Readings are multiplied by `ratio`, the press's intensification ratio (1 for a plastic-pressure readout). */
+export function pressureDrop(p: NonNullable<Guide['pressureDrop']>, maxPressure: number | undefined, ratio = 1): PressureDropResult {
+  const rows = p.rows.filter((r) => finite(r.pressure)).map((r) => ({ segment: r.segment, pressure: r.pressure! * ratio }))
   const segments = rows.map((r, i) => ({ ...r, drop: r.pressure - (i > 0 ? rows[i - 1].pressure : 0) }))
   const last = segments.at(-1)?.pressure
   const usage = last !== undefined && maxPressure ? last / maxPressure : null

@@ -40,6 +40,15 @@ export const GUIDE_STUDIES: { key: GuideKey; title: string; why: string; how: st
   },
 ]
 
+/**
+ * Multiplier from a pressure as the press shows it to plastic pressure: the press's intensification
+ * ratio on a hydraulic readout, else 1. A hydraulic press with no ratio entered falls back to 1
+ * (the studies warn about it).
+ */
+export function pressRatio(study: Study): number {
+  return plasticPressureFactor(study.machine) ?? 1
+}
+
 /** The press's max injection pressure as plastic pressure, bar (undefined when unknown). */
 export function maxPressure(study: Study): number | undefined {
   const max = study.machine?.maxInjectionPressure

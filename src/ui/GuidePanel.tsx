@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { SectionId } from '../app/sections'
-import { GUIDE_STUDIES, maxPressure, statusOf } from '../guide/info'
+import { GUIDE_STUDIES, maxPressure, pressRatio, statusOf } from '../guide/info'
 import {
   balanceVerdict,
   cavityBalance,
@@ -22,7 +22,7 @@ import {
 } from '../guide/studies'
 import { fullRange, TEMPERATURE_PRESETS, type TemperatureKind } from '../study/material'
 import { FACTOR_PRESETS, factorFromPreset } from '../study/presets'
-import { doeEnabled, plasticPressureFactor, type Guide, type Study } from '../study/schema'
+import { doeEnabled, type Guide, type Study } from '../study/schema'
 import { toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
@@ -40,16 +40,10 @@ function patchGuide<K extends GuideKey>(ws: Workspace, key: K, fallback: NonNull
   ws.update((s) => ({ ...s, guide: { ...s.guide, [key]: change((s.guide?.[key] ?? fallback) as NonNullable<Guide[K]>) } }))
 }
 
-/** Intensification ratio implied by the study's press: 1 for plastic readouts or when unknown. */
-function pressRatio(study: Study): number {
-  return plasticPressureFactor(study.machine) ?? 1
-}
-
 const DEFAULTS: { [K in GuideKey]: (study: Study) => NonNullable<Guide[K]> } = {
-  viscosity: (study) => ({ ratio: pressRatio(study), rows: Array.from({ length: 10 }, () => ({ speed: null, fillTime: null, pressure: null })) }),
+  viscosity: () => ({ rows: Array.from({ length: 10 }, () => ({ speed: null, fillTime: null, pressure: null })) }),
   balance: (study) => ({ rows: Array.from({ length: 5 }, () => new Array(study.cavities).fill(null)) }),
-  pressureDrop: (study) => ({
-    ratio: pressRatio(study),
+  pressureDrop: () => ({
     rows: ['Nozzle (air shot)', 'End of runner', 'Past the gate', 'Part at transfer'].map((segment) => ({ segment, pressure: null })),
   }),
   gateSeal: () => ({ rows: [1, 2, 3, 4, 5, 6, 7, 8].map((time) => ({ time, weight: null })) }),
@@ -68,41 +62,26 @@ function Suggestion({ children, tone = 'info' }: { children: ReactNode; tone?: '
   return <div className={tone === 'warn' ? 'suggestion warn-box' : 'suggestion'}>{children}</div>
 }
 
-function RatioField<K extends 'viscosity' | 'pressureDrop'>({ study, ws, k }: { study: Study; ws: Workspace; k: K }) {
-  const g = study.guide?.[k] ?? DEFAULTS[k](study)
+/** The press's intensification ratio, shown read-only: it is set once on the press in Study setup. */
+function RatioNote({ study }: { study: Study }) {
   const m = study.machine
-  const pressFactor = plasticPressureFactor(m)
-  const mismatch = m && (m.pressureDisplay === 'hydraulic' ? pressFactor !== null && g.ratio !== pressFactor : g.ratio !== 1)
-  const setRatio = (v: number) => patchGuide(ws, k, DEFAULTS[k](study), (x) => ({ ...x, ratio: v }))
+  if (!m) {
+    return <p className="muted small">Pressures are taken as plastic pressure. If the press shows hydraulic pressure, add the press and its intensification ratio on the Study page.</p>
+  }
+  if (m.pressureDisplay !== 'hydraulic') {
+    return <p className="muted small">{m.name || 'The press'} shows plastic pressure, so readings are used as entered (intensification ratio 1). Change it on the Study page.</p>
+  }
+  if (m.intensificationRatio === undefined) {
+    return (
+      <Suggestion tone="warn">
+        {m.name || 'The press'} shows hydraulic pressure but has no intensification ratio, so readings are used as entered. Enter the ratio on the Study page to convert them to plastic pressure.
+      </Suggestion>
+    )
+  }
   return (
-    <>
-      <div className="row">
-        <NumberField
-          label="Intensification ratio"
-          value={g.ratio}
-          quantity="none"
-          units={study.units}
-          min={1}
-          onChange={(v) => v !== undefined && v > 0 && setRatio(v)}
-        />
-        <span className="muted small grow">
-          Readings are multiplied by this to get plastic pressure. Leave at 1 when the press shows plastic pressure. For a hydraulic readout, enter the screw’s intensification ratio (often about 10); set it once on the press in Study setup.
-        </span>
-      </div>
-      {mismatch && (
-        <Suggestion tone="warn">
-          {m!.pressureDisplay === 'hydraulic'
-            ? `The press is set to show hydraulic pressure with an intensification ratio of ${fmt(pressFactor!)}, but this study uses ${fmt(g.ratio)}.`
-            : `The press is set to show plastic pressure, but this study multiplies readings by ${fmt(g.ratio)}.`}{' '}
-          <button className="link" onClick={() => setRatio(pressFactor ?? 1)}>
-            Use {fmt(pressFactor ?? 1)}
-          </button>
-        </Suggestion>
-      )}
-      {m?.pressureDisplay === 'hydraulic' && pressFactor === null && (
-        <Suggestion tone="warn">The press shows hydraulic pressure but has no intensification ratio. Enter it on the press in Study setup so pressures can be compared with the press limit.</Suggestion>
-      )}
-    </>
+    <p className="muted small">
+      {m.name || 'The press'} shows hydraulic pressure: readings are multiplied by its intensification ratio of {fmt(m.intensificationRatio)} to get plastic pressure. Change it on the Study page.
+    </p>
   )
 }
 
@@ -198,7 +177,7 @@ function ViscosityResultView({ study }: { study: Study }) {
   const g = study.guide?.viscosity
   if (!g) return null
   const max = maxPressure(study)
-  const r = viscosityCurve(g, max)
+  const r = viscosityCurve(g, max, pressRatio(study))
   if (r.points.length < 2) return <p className="muted">Enter at least two speeds to draw the curve (three to find where it levels off).</p>
   const visc = (v: number) => toDisplay(v, 'pressure', study.units)
   const byShear = r.xAxis === 'shear'
@@ -266,7 +245,7 @@ function ViscosityResultView({ study }: { study: Study }) {
 
 function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
   const g = study.guide?.viscosity ?? DEFAULTS.viscosity(study)
-  const r = viscosityCurve(g, maxPressure(study))
+  const r = viscosityCurve(g, maxPressure(study), pressRatio(study))
   const xAxis = g.xAxis ?? 'speed'
   type Row = (typeof g.rows)[number]
   const set = (rows: Row[]) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, rows }))
@@ -276,7 +255,7 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
   const pointsByRow = new Map(r.points.map((p) => [p.rowIndex, p]))
   return (
     <>
-      <RatioField study={study} ws={ws} k="viscosity" />
+      <RatioNote study={study} />
       <fieldset className="field">
         <legend>How to pick the speed</legend>
         <div className="segmented">
@@ -505,7 +484,7 @@ function PressureDropResultView({ study }: { study: Study }) {
   const g = study.guide?.pressureDrop
   if (!g) return null
   const max = maxPressure(study)
-  const r = pressureDrop(g, max)
+  const r = pressureDrop(g, max, pressRatio(study))
   if (!r.segments.length) return <p className="muted">Enter a pressure for at least one segment.</p>
   const unit = unitLabel('pressure', study.units)
   return (
@@ -548,7 +527,7 @@ function PressureDropStudy({ study, ws }: { study: Study; ws: Workspace }) {
   const set = (rows: typeof g.rows) => patchGuide(ws, 'pressureDrop', DEFAULTS.pressureDrop(study), (x) => ({ ...x, rows }))
   return (
     <>
-      <RatioField study={study} ws={ws} k="pressureDrop" />
+      <RatioNote study={study} />
       <div className="table-wrap">
         <table className="entry">
           <thead>

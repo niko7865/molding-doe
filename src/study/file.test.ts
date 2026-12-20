@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseStudy, serializeStudy, StudyFileError, studyFileName } from './file'
-import { createStudy, doeEnabled } from './schema'
+import { createStudy, doeEnabled, SCHEMA_VERSION } from './schema'
 import { makeTestStudy } from './testStudy'
 
 describe('study file', () => {
@@ -60,7 +60,37 @@ describe('format 1 files', () => {
       guide: { window: { notes: 'x', rows: [{ melt: 230, hold: 450, outcome: 'good' }] } },
     }
     const s = parseStudy(JSON.stringify(v1))
-    expect(s.schemaVersion).toBe(2)
+    expect(s.schemaVersion).toBe(SCHEMA_VERSION)
     expect(s.guide!.window).toEqual({ notes: 'x', temperature: 'melt', rows: [{ temp: 230, hold: 450, outcome: 'good' }] })
+  })
+})
+
+describe('format 2 files', () => {
+  it('move a study intensification ratio onto the press', () => {
+    const v2 = {
+      ...makeTestStudy(),
+      schemaVersion: 2,
+      machine: { name: 'Press 3' },
+      guide: {
+        viscosity: { ratio: 10, rows: [] },
+        pressureDrop: { ratio: 10, rows: [] },
+      },
+    }
+    const s = parseStudy(JSON.stringify(v2))
+    expect(s.machine).toEqual({ name: 'Press 3', pressureDisplay: 'hydraulic', intensificationRatio: 10 })
+    expect(s.guide!.viscosity).toEqual({ rows: [] })
+    expect(s.guide!.pressureDrop).toEqual({ rows: [] })
+  })
+
+  it('keep a hydraulic press ratio that is already set, and leave plastic studies alone', () => {
+    const own = { ...makeTestStudy(), schemaVersion: 2, machine: { name: 'P', pressureDisplay: 'hydraulic', intensificationRatio: 12 }, guide: { viscosity: { ratio: 10, rows: [] } } }
+    expect(parseStudy(JSON.stringify(own)).machine?.intensificationRatio).toBe(12)
+    const plastic = { ...makeTestStudy(), schemaVersion: 2, machine: null, guide: { viscosity: { ratio: 1, rows: [] } } }
+    expect(parseStudy(JSON.stringify(plastic)).machine).toBeNull()
+  })
+
+  it('create a press for a hydraulic ratio when the study had none', () => {
+    const none = { ...makeTestStudy(), schemaVersion: 2, machine: null, guide: { pressureDrop: { ratio: 8, rows: [] } } }
+    expect(parseStudy(JSON.stringify(none)).machine).toEqual({ name: '', pressureDisplay: 'hydraulic', intensificationRatio: 8 })
   })
 })
