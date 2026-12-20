@@ -9,8 +9,8 @@ import { formatValue } from './format'
 interface Props {
   study: Study
   go: (section: SectionId, view?: AnalysisView) => void
-  openGuide: (key: GuideKey) => void
-  openRun: (id: string) => void
+  openGuide: (key: GuideKey, press?: boolean) => void
+  openRun: (id: string, press?: boolean) => void
   openSetup: (section: 'press' | 'material') => void
 }
 
@@ -31,6 +31,11 @@ export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Pro
     if (!signed || checked < checklist.length) return { label: 'Qualification', action: () => go('qualification') }
     return { label: null, action: () => go('report') }
   }
+  function startPress() {
+    const run = pending ?? runs[0]
+    if (!nextStudy && run && !stale && study.responses.length) openRun(run.id, true)
+    else openGuide((nextStudy ?? studies[0]).key, true)
+  }
   const next = nextAction()
   const count = studies.length
   const cavities = `${study.cavities} ${study.cavities === 1 ? 'cavity' : 'cavities'}`
@@ -49,6 +54,7 @@ export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Pro
               {next.label ? 'Continue development' : 'View report'} <span aria-hidden="true">→</span>
             </button>
             {next.label && <span className="small muted">Next · {next.label}</span>}
+            <button className="btn" onClick={startPress}>Press mode</button>
           </div>
         </div>
         <div className="dash-setup">

@@ -10,6 +10,8 @@ import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
+import { PressBar } from './PressBar'
+import { usePressEntry, type PressMode } from './pressEntry'
 import { useStepHeading } from './useStepHeading'
 
 const STATUS_LABEL: Record<Run['status'], string> = { pending: 'To do', done: 'Done', aborted: 'Aborted' }
@@ -118,7 +120,7 @@ function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: s
   )
 }
 
-function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp: Response; ws: Workspace }) {
+function ResponseInputs({ study, run, resp, ws, locked }: { locked: boolean; study: Study; run: Run; resp: Response; ws: Workspace }) {
   const values = run.results[resp.id] ?? []
   const nCav = values.length || (resp.perCavity ? study.cavities : 1)
   const useGrid = responseUsesShots(resp) && (effectiveShotsPerRun(study) > 1 || Boolean(run.shotValues?.[resp.id]))
@@ -149,7 +151,7 @@ function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp
     const showSd = (v: number | null) => (v === null ? '–' : fmt(toDisplay(v, q, study.units) - toDisplay(0, q, study.units)))
 
     return (
-      <fieldset className="response">
+      <fieldset className="response" data-response={resp.name} disabled={locked}>
         <legend>
           {resp.name}
           {unit && <span className="muted small"> ({unit})</span>}
@@ -174,7 +176,7 @@ function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp
                     return (
                       <td key={c}>
                         {resp.kind === 'rating' ? (
-                          <div className="segmented">
+                          <div className="segmented" role="group" aria-label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`}>
                             {[1, 2, 3, 4, 5].map((n) => (
                               <button key={n} className={v === n ? 'active' : ''} aria-pressed={v === n} onClick={() => setCell(s, c, v === n ? undefined : n)}>
                                 {n}
@@ -224,7 +226,7 @@ function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp
   }
   const label = (i: number) => (values.length > 1 ? `Cavity ${i + 1}` : resp.name)
   return (
-    <fieldset className="response">
+    <fieldset className="response" data-response={resp.name} disabled={locked}>
       <legend>
         {resp.name}
         {resp.kind === 'rating' && <span className="muted small"> · 1 (none) to 5 (severe)</span>}
@@ -235,7 +237,7 @@ function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp
           resp.kind === 'rating' ? (
             <div key={i} className="field">
               <span>{label(i)}</span>
-              <div className="segmented">
+              <div className="segmented" role="group" aria-label={label(i)}>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button key={n} className={v === n ? 'active' : ''} aria-pressed={v === n} onClick={() => set(i, v === n ? undefined : n)}>
                     {n}
@@ -261,11 +263,14 @@ function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp
   )
 }
 
-function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Workspace; runId: string; onSelect: (id: string) => void; onClose: () => void }) {
-  const runs = byOrder(study)
+function RunMode({ study, ws, runId, onSelect, onClose, press }: { press: PressMode; study: Study; ws: Workspace; runId: string; onSelect: (id: string) => void; onClose: () => void }) {
+  const runs = byOrder(study).filter((r) => !press.active || !r.archived)
   const idx = Math.max(0, runs.findIndex((r) => r.id === runId))
   const run = runs[idx]
-  const heading = useStepHeading(run.id)
+  const heading = useStepHeading(run.id, press.active)
+  const { reading, entryProps } = usePressEntry(press.active)
+  const locked = press.active && run.status !== 'pending'
+  const canPress = !run.archived && !designIsStale(study) && study.responses.length > 0
   const prev = idx > 0 ? runs[idx - 1] : null
   const [shots, setShots] = useState<Record<string, number>>({})
   const dialog = useDialog()
@@ -273,6 +278,7 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
   const missing = missingValues(run, study)
   const goTo = (i: number) => runs[i] && onSelect(runs[i].id)
 
+  const reopen = () => updateRun(ws, run.id, { status: 'pending', abortReason: undefined })
   const finish = async () => {
     if (missing > 0) {
       const ok = await dialog.confirm({
@@ -287,72 +293,95 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
     if (next) onSelect(next.id)
   }
 
+  const title = (
+    <div>
+      <h2 ref={heading} tabIndex={-1}>
+        Run {run.order} <span className="muted">{press.active && idx + 1 !== run.order ? `· ${idx + 1} of ${runs.length}` : `of ${runs.length}`}</span>
+      </h2>
+      <span className="muted small">
+        {run.block && new Set(runs.map((r) => r.block)).size > 1 ? `Block ${run.block} · ` : ''}
+        {run.wholePlot ? `Whole plot ${run.wholePlot} · ` : ''}
+        {run.kind === 'custom' ? 'Custom run · ' : run.kind === 'center' ? 'Center point · ' : run.kind === 'axial' ? 'Axial point · ' : ''}
+        {STATUS_LABEL[run.status]}
+      </span>
+    </div>
+  )
+  const setpoints = (
+    <div className="setpoints">
+      {study.factors.map((f) => {
+        const value = run.settings[f.id]
+        const before = prev?.settings[f.id]
+        const changed = before !== undefined && Math.abs(before - value) > 1e-9
+        return (
+          <div key={f.id} className={changed ? 'setpoint changed' : 'setpoint'}>
+            <span className="small">
+              {f.name}
+              {f.hardToChange && <span className="tag">HTC</span>}
+            </span>
+            <strong>{formatValue(value, f.quantity, study)}</strong>
+            <span className="small muted">{prev ? (changed ? `was ${formatValue(before!, f.quantity, study)}` : 'no change') : 'first run'}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+
   return (
-    <section className="card runmode">
-      <div className="row spread">
-        <div>
-          <h2 ref={heading} tabIndex={-1}>
-            Run {run.order} <span className="muted">of {runs.length}</span>
-          </h2>
+    <section className="card runmode" {...entryProps}>
+      {press.active ? (
+        <PressBar reading={reading} title={title} exit={press.toggle} jumpLabel={locked ? undefined : missing ? `Next blank (${missing})` : 'Review entries'}>
+          {setpoints}
+        </PressBar>
+      ) : (
+        <>
+          <div className="row spread">
+            {title}
+            <div className="row">
+              {canPress && <button className="btn" onClick={press.toggle}>Press mode</button>}
+              <button className="btn" onClick={onClose}>Run sheet</button>
+            </div>
+          </div>
+          {setpoints}
+        </>
+      )}
+
+      {locked && (
+        <div className="banner info run-locked">
+          <span>Reopen this run to edit its readings.</span>
+          <button className="btn" onClick={reopen}>Reopen run</button>
+        </div>
+      )}
+      {!locked && (
+        <div className="row shot-counter">
+          <span>
+            Shots since setting change: <strong>{shotCount}</strong>
+          </span>
+          <button className="btn" onClick={() => setShots((s) => ({ ...s, [run.id]: shotCount + 1 }))}>
+            +1 shot
+          </button>
+          <button className="link" onClick={() => setShots((s) => ({ ...s, [run.id]: 0 }))}>
+            Reset
+          </button>
           <span className="muted small">
-            {run.block && new Set(runs.map((r) => r.block)).size > 1 ? `Block ${run.block} · ` : ''}
-            {run.wholePlot ? `Whole plot ${run.wholePlot} · ` : ''}
-            {run.kind === 'custom' ? 'Custom run · ' : run.kind === 'center' ? 'Center point · ' : run.kind === 'axial' ? 'Axial point · ' : ''}
-            {STATUS_LABEL[run.status]}
+            Discard: <strong>{discardGuidance(study, run, prev).label}</strong>.
+            {study.design?.shotsToCollect !== undefined
+              ? ` Collect ${study.design.shotsToCollect}, measure ${effectiveShotsPerRun(study)}.`
+              : effectiveShotsPerRun(study) > 1
+                ? ` Measure ${effectiveShotsPerRun(study)} shots.`
+                : ''}
+            {cyclesBetweenShots(study) !== null ? ` Leave ${cyclesBetweenShots(study)} cycles between kept shots for fresh melt.` : ''}
           </span>
         </div>
-        <button className="btn" onClick={onClose}>
-          Run sheet
-        </button>
-      </div>
-
-      <div className="setpoints">
-        {study.factors.map((f) => {
-          const value = run.settings[f.id]
-          const before = prev?.settings[f.id]
-          const changed = before !== undefined && Math.abs(before - value) > 1e-9
-          return (
-            <div key={f.id} className={changed ? 'setpoint changed' : 'setpoint'}>
-              <span className="small">
-                {f.name}
-                {f.hardToChange && <span className="tag">HTC</span>}
-              </span>
-              <strong>{formatValue(value, f.quantity, study)}</strong>
-              <span className="small muted">{prev ? (changed ? `was ${formatValue(before!, f.quantity, study)}` : 'no change') : 'first run'}</span>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="row">
-        <span>
-          Shots since setting change: <strong>{shotCount}</strong>
-        </span>
-        <button className="btn" onClick={() => setShots((s) => ({ ...s, [run.id]: shotCount + 1 }))}>
-          +1 shot
-        </button>
-        <button className="link" onClick={() => setShots((s) => ({ ...s, [run.id]: 0 }))}>
-          Reset
-        </button>
-        <span className="muted small">
-          Discard: <strong>{discardGuidance(study, run, prev).label}</strong>.
-          {study.design?.shotsToCollect !== undefined
-            ? ` Collect ${study.design.shotsToCollect}, measure ${effectiveShotsPerRun(study)}.`
-            : effectiveShotsPerRun(study) > 1
-              ? ` Measure ${effectiveShotsPerRun(study)} shots.`
-              : ''}
-          {cyclesBetweenShots(study) !== null ? ` Leave ${cyclesBetweenShots(study)} cycles between kept shots for fresh melt.` : ''}
-        </span>
-      </div>
+      )}
 
       {study.responses.length === 0 && <p className="muted">No responses defined. Add them on the Design tab.</p>}
       {study.responses.map((resp) => (
-        <ResponseInputs key={resp.id} study={study} run={run} resp={resp} ws={ws} />
+        <ResponseInputs locked={locked} key={resp.id} study={study} run={run} resp={resp} ws={ws} />
       ))}
 
       <label className="field">
         <span>Notes</span>
-        <textarea rows={2} value={run.notes} onChange={(e) => updateRun(ws, run.id, { notes: e.target.value })} placeholder="Anything unusual: alarms, short shots on startup, material lot change…" />
+        <textarea rows={2} disabled={locked} value={run.notes} onChange={(e) => updateRun(ws, run.id, { notes: e.target.value })} placeholder="Anything unusual: alarms, short shots on startup, material lot change…" />
       </label>
 
       {run.status === 'aborted' && <p className="warn">Aborted: {run.abortReason || 'no reason given'}</p>}
@@ -366,53 +395,55 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
             Next →
           </button>
         </div>
-        <div className="row">
-          {run.kind === 'custom' && (
-            <button
-              className="btn danger"
-              onClick={async () => {
-                const ok = await dialog.confirm({
-                  title: `Remove custom run ${run.order}`,
-                  message: 'Remove this custom run and its recorded results?',
-                  confirmLabel: 'Remove run',
-                  danger: true,
-                })
-                if (!ok) return
-                ws.update((s) => ({ ...s, runs: s.runs.filter((r) => r.id !== run.id) }))
-                onClose()
-              }}
-            >
-              Remove run
-            </button>
-          )}
-          {run.status !== 'pending' ? (
-            <button className="btn" onClick={() => updateRun(ws, run.id, { status: 'pending', abortReason: undefined })}>
-              Reopen run
-            </button>
-          ) : (
-            <button
-              className="btn danger"
-              onClick={async () => {
-                const reason = await dialog.prompt({
-                  title: 'Abort run',
-                  message: `Record why run ${run.order} could not be completed.`,
-                  label: 'Reason',
-                  placeholder: 'e.g. heater fault, short shot, material out',
-                  confirmLabel: 'Abort run',
-                  danger: true,
-                })
-                if (reason !== null) updateRun(ws, run.id, { status: 'aborted', abortReason: reason })
-              }}
-            >
-              Abort run
-            </button>
-          )}
-          {run.status !== 'done' && (
-            <button className="btn primary" onClick={finish}>
-              Done, next run
-            </button>
-          )}
-        </div>
+        {!locked && (
+          <div className="row">
+            {!press.active && run.kind === 'custom' && (
+              <button
+                className="btn danger"
+                onClick={async () => {
+                  const ok = await dialog.confirm({
+                    title: `Remove custom run ${run.order}`,
+                    message: 'Remove this custom run and its recorded results?',
+                    confirmLabel: 'Remove run',
+                    danger: true,
+                  })
+                  if (!ok) return
+                  ws.update((s) => ({ ...s, runs: s.runs.filter((r) => r.id !== run.id) }))
+                  onClose()
+                }}
+              >
+                Remove run
+              </button>
+            )}
+            {run.status !== 'pending' ? (
+              <button className="btn" onClick={reopen}>
+                Reopen run
+              </button>
+            ) : (
+              <button
+                className="btn danger"
+                onClick={async () => {
+                  const reason = await dialog.prompt({
+                    title: 'Abort run',
+                    message: `Record why run ${run.order} could not be completed.`,
+                    label: 'Reason',
+                    placeholder: 'e.g. heater fault, short shot, material out',
+                    confirmLabel: 'Abort run',
+                    danger: true,
+                  })
+                  if (reason !== null) updateRun(ws, run.id, { status: 'aborted', abortReason: reason })
+                }}
+              >
+                Abort run
+              </button>
+            )}
+            {run.status !== 'done' && (
+              <button className="btn primary" onClick={finish}>
+                Done, next run
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </section>
   )
@@ -537,7 +568,7 @@ function AddCustomRunCard({
   )
 }
 
-export function RunPanel({ ws, study, go, initialRun }: { ws: Workspace; study: Study; go: (id: SectionId) => void; initialRun?: string }) {
+export function RunPanel({ ws, study, go, initialRun, press }: { press: PressMode; ws: Workspace; study: Study; go: (id: SectionId) => void; initialRun?: string }) {
   const [openRun, setOpenRun] = useState<string | null>(initialRun ?? null)
   const [addingCustom, setAddingCustom] = useState(false)
   if (study.runs.length === 0) {
@@ -548,9 +579,9 @@ export function RunPanel({ ws, study, go, initialRun }: { ws: Workspace; study: 
       </section>
     )
   }
-  const firstPending = byOrder(study).find((r) => r.status === 'pending')
+  const firstPending = byOrder(study).find((r) => !r.archived && r.status === 'pending')
   if (openRun && study.runs.some((r) => r.id === openRun)) {
-    return <RunMode study={study} ws={ws} runId={openRun} onSelect={setOpenRun} onClose={() => setOpenRun(null)} />
+    return <RunMode press={press} study={study} ws={ws} runId={openRun} onSelect={setOpenRun} onClose={() => setOpenRun(null)} />
   }
   return (
     <>
@@ -558,9 +589,12 @@ export function RunPanel({ ws, study, go, initialRun }: { ws: Workspace; study: 
         <div className="row spread">
           <p>{firstPending ? `Next up: run ${firstPending.order}.` : 'All runs are finished. Save the study file and analyze.'}</p>
           {firstPending && (
-            <button className="btn primary" onClick={() => setOpenRun(firstPending.id)}>
-              Start run mode
-            </button>
+            <div className="row">
+              <button className="btn primary" onClick={() => setOpenRun(firstPending.id)}>Start run mode</button>
+              {!designIsStale(study) && study.responses.length > 0 && (
+                <button className="btn" onClick={() => { setOpenRun(firstPending.id); press.toggle() }}>Press mode</button>
+              )}
+            </div>
           )}
           {!firstPending && (
             <div className="row">

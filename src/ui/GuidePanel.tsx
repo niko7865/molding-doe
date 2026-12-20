@@ -35,6 +35,8 @@ import { MaterialChecks } from './MaterialCard'
 import { rangeText } from './materialText'
 import { useStepHeading } from './useStepHeading'
 import { NumberField } from './NumberField'
+import { PressBar, RecordedSettings } from './PressBar'
+import { usePressEntry, type PressMode } from './pressEntry'
 import { ProcessSettings, type SettingsPatch } from './ProcessSettings'
 
 const STATUS_LABEL: Record<GuideStatus, string> = { done: 'Done', skipped: 'Skipped', open: 'Not done' }
@@ -1293,7 +1295,7 @@ export function GuideResult({ study, k }: { study: Study; k: GuideKey }) {
   return <View study={study} />
 }
 
-export function GuidePanel({ ws, study, go, initialStudy }: { ws: Workspace; study: Study; go?: (id: SectionId) => void; initialStudy?: GuideKey }) {
+export function GuidePanel({ ws, study, go, initialStudy, press }: { press: PressMode; ws: Workspace; study: Study; go?: (id: SectionId) => void; initialStudy?: GuideKey }) {
   const positionKey = `molding-doe:guide:${study.id}`
   const [active, setActive] = useState<GuideKey>(() => {
     if (initialStudy) return initialStudy
@@ -1304,7 +1306,8 @@ export function GuidePanel({ ws, study, go, initialStudy }: { ws: Workspace; stu
       return 'viscosity'
     }
   })
-  const heading = useStepHeading(active)
+  const heading = useStepHeading(active, press.active)
+  const { reading, entryProps } = usePressEntry(press.active)
   useEffect(() => {
     try {
       sessionStorage.setItem(positionKey, active)
@@ -1321,6 +1324,8 @@ export function GuidePanel({ ws, study, go, initialStudy }: { ws: Workspace; stu
   const status = studies[index].status
   const done = studies.filter((s) => s.status === 'done').length
   const setMeta = (p: { skipped?: boolean; notes?: string } & SettingsPatch) => patchGuide(ws, active, DEFAULTS[active](study) as never, (x) => ({ ...x, ...p }))
+  const title = <h2 ref={heading} tabIndex={-1}>{info.title}</h2>
+  const canMeasure = !current?.skipped && !(active === 'balance' && study.cavities === 1)
   return (
     <div className="guide">
       <nav className="card guide-nav" aria-label="Molding studies">
@@ -1344,11 +1349,20 @@ export function GuidePanel({ ws, study, go, initialStudy }: { ws: Workspace; stu
           ))}
         </ol>
       </nav>
-      <section className="card">
-        <div className="row spread">
-          <h2 ref={heading} tabIndex={-1}>{info.title}</h2>
-          <span className={`status-tag ${status}`}>{STATUS_LABEL[status]}</span>
-        </div>
+      <section className="card" {...entryProps}>
+        {press.active ? (
+          <PressBar reading={reading} title={title} exit={press.toggle} jumpLabel={canMeasure ? 'Go to readings' : undefined}>
+            {canMeasure && <RecordedSettings study={study} step={active} />}
+          </PressBar>
+        ) : (
+          <div className="row spread">
+            {title}
+            <div className="row">
+              <span className={`status-tag ${status}`}>{STATUS_LABEL[status]}</span>
+              <button className="btn" onClick={press.toggle}>Press mode</button>
+            </div>
+          </div>
+        )}
         {active === 'viscosity' ? (
           <>
             <p>Turn off hold pressure and time. Keep shot size and transfer fixed, then lower speed in 10–12 steps. Record fill time and peak pressure.</p>

@@ -14,6 +14,7 @@ import { QualificationPanel } from './ui/QualificationPanel'
 import { ReportPanel } from './ui/ReportPanel'
 import { RunPanel } from './ui/RunPanel'
 import { StudyPanel } from './ui/StudyPanel'
+import './ui/press.css'
 
 function App() {
   const ws = useWorkspace()
@@ -22,8 +23,13 @@ function App() {
     view?: AnalysisView
     guide?: GuideKey
     run?: string
+    press?: boolean
     setup?: 'press' | 'material'
   }>({})
+  const press = {
+    active: !!page.press,
+    toggle: () => setPage((current) => ({ ...current, press: !current.press })),
+  }
   const home = ws.study ? 'dashboard' : 'intro'
   const active = page.active ?? home
   const homeLabel = ws.study ? 'Dashboard' : 'Introduction'
@@ -46,9 +52,9 @@ function App() {
 
   return (
     <DialogProvider>
-      <div className="shell">
+      <div className={press.active ? 'shell press' : 'shell'}>
         <header className="topbar no-print">
-          <h1>Molding process development</h1>
+          <h1>{press.active ? 'Press mode' : 'Molding process development'}</h1>
           {ws.study && (
             <>
               {active !== 'dashboard' && <span className="study-name muted">{ws.study.name || 'Untitled study'}</span>}
@@ -69,7 +75,7 @@ function App() {
             </button>
           </div>
         )}
-        <nav className="steps no-print" aria-label="Workflow">
+        <nav hidden={press.active} className="steps no-print" aria-label="Workflow">
           <label className="compact-step">
             <span className="sr-only">Workflow step</span>
             <select value={optional ? 'design' : active} onChange={(e) => go(e.target.value as SectionId)}>
@@ -116,18 +122,18 @@ function App() {
             <DashboardPanel
               study={ws.study}
               go={go}
-              openGuide={(guide) => setPage({ active: 'guide', guide })}
-              openRun={(run) => setPage({ active: 'run', run })}
+              openGuide={(guide, press) => setPage({ active: 'guide', guide, press })}
+              openRun={(run, press) => setPage({ active: 'run', run, press })}
               openSetup={(setup) => setPage({ active: 'study', setup })}
             />
           ) : section.doe && !doe ? (
             <DoeOffPanel ws={ws} />
           ) : active === 'guide' ? (
-            <GuidePanel initialStudy={page.guide} key={ws.study.id} ws={ws} study={ws.study} go={go} />
+            <GuidePanel press={press} initialStudy={page.guide} key={ws.study.id} ws={ws} study={ws.study} go={go} />
           ) : active === 'design' ? (
             <DesignPanel ws={ws} study={ws.study} go={go} />
           ) : active === 'run' ? (
-            <RunPanel initialRun={page.run} ws={ws} study={ws.study} go={go} />
+            <RunPanel press={press} initialRun={page.run} ws={ws} study={ws.study} go={go} />
           ) : active === 'analyze' ? (
             <AnalyzePanel initialView={page.view} ws={ws} study={ws.study} />
           ) : active === 'qualification' ? (
