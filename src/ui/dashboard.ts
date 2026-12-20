@@ -4,7 +4,7 @@ import {
   PRESSURE_LIMIT_FRACTION, screwRecovery, viscosityCurve, type GuideKey,
 } from '../guide/studies'
 import { goalsInUse } from '../study/analysis'
-import { missingValues } from '../study/shots'
+import { guideChecks, runChecks } from './measurementChecks'
 import { designIsStale } from '../study/design'
 import { checkMaterial } from '../study/material'
 import { checkPressSizing } from '../study/presets'
@@ -20,6 +20,7 @@ interface Setting {
 }
 
 interface Notice {
+  runId?: string
   message: string
   target: 'press' | 'material' | 'design' | 'qualification' | 'run' | GuideKey
 }
@@ -123,6 +124,8 @@ export function dashboardData(study: Study) {
 
   const studies = GUIDE_STUDIES.map(({ key, title }) => {
     const status = statusOf(study, key)
+    const count = guideChecks(study, key).length
+    if (count) warn(key, `${title} · ${count} ${count === 1 ? 'reading' : 'readings'} to check`)
     const hint = key === 'balance' && study.cavities === 1 ? 'Single cavity · open to skip or update setup' : needed[key]
     const detail = status === 'done' ? result(key) : status === 'skipped' ? 'Excluded from suggestions' : hint
     return { key, title, status, detail }
@@ -134,8 +137,12 @@ export function dashboardData(study: Study) {
   const runs = doe ? study.runs.filter((r) => !r.archived) : []
   const completed = runs.filter((r) => r.status === 'done')
   const finished = completed.length
-  const missing = completed.reduce((total, run) => total + missingValues(run, study), 0)
-  if (missing) warn('run', `Completed DOE runs have ${missing} blank measurement${missing === 1 ? '' : 's'}.`)
+  for (const run of runs) {
+    const count = runChecks(study, run).length
+    if (count) notices.push({
+      target: 'run', runId: run.id, message: `Run ${run.order} · ${count} ${count === 1 ? 'reading' : 'readings'} to check`,
+    })
+  }
   const confirm = study.analysis?.confirmation
   const goals = doe && confirm ? goalsInUse(study) : []
   const confirmed = !!confirm && goals.length > 0 && goals.every(({ series }) => {

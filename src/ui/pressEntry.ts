@@ -1,4 +1,5 @@
 import { useState, type FocusEvent, type KeyboardEvent } from 'react'
+import type { MeasurementCheck } from './measurementChecks'
 
 export interface PressMode {
   active: boolean
@@ -41,7 +42,8 @@ function advanceReading(event: KeyboardEvent<HTMLElement>) {
 
 // Keep the column and units in view even when the table heading has scrolled away.
 function readingLabel({ target }: FocusEvent<HTMLElement>) {
-  if (!target.closest('.measurements, .response') || !target.closest('input, select, [role="group"]')) return ''
+  if (!target.closest('input, select, [role="group"]')) return ''
+  if (!target.closest('.measurements, .response') && !target.id.startsWith('reading-')) return ''
   const name = target.closest('fieldset')?.dataset.response
   const field = target.closest('[role="group"]') ?? target
   const label = field.getAttribute('aria-label') ?? field.closest('label')?.querySelector('span')?.textContent
@@ -49,12 +51,15 @@ function readingLabel({ target }: FocusEvent<HTMLElement>) {
   return name && !label.startsWith(name) ? `${name} · ${label}` : label
 }
 
-export function usePressEntry(active: boolean) {
-  const [reading, setReading] = useState('')
+export function usePressEntry(active: boolean, checks: MeasurementCheck[]) {
+  const [focus, setFocus] = useState<{ id: string; label: string }>()
   const entryProps = active ? {
     onKeyDown: advanceReading,
-    onFocus: (event: FocusEvent<HTMLElement>) => setReading(readingLabel(event)),
-    onBlur: () => setReading(''),
+    onFocus: (event: FocusEvent<HTMLElement>) => setFocus({
+      id: (event.target.closest('[role="group"]') ?? event.target).id,
+      label: readingLabel(event),
+    }),
+    onBlur: () => setFocus(undefined),
   } : {}
-  return { reading, entryProps }
+  return { reading: focus?.label ?? '', check: checks.find((item) => item.id === focus?.id)?.reason, entryProps }
 }

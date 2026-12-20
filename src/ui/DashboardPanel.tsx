@@ -111,10 +111,11 @@ export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Pro
             <section className="card dash-alerts">
               <h2>Needs attention <span>({notices.length})</span></h2>
               <ul>
-                {notices.map(({ message, target }, i) => (
+                {notices.map(({ message, target, runId }, i) => (
                   <li key={i}>
                     <button onClick={() => {
-                      if (target === 'press' || target === 'material') openSetup(target)
+                      if (runId) openRun(runId)
+                      else if (target === 'press' || target === 'material') openSetup(target)
                       else if (target === 'design' || target === 'qualification' || target === 'run') go(target)
                       else openGuide(target)
                     }}>

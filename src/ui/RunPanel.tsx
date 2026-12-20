@@ -9,6 +9,9 @@ import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
+import { MeasurementReview } from './MeasurementReview'
+import { useReadingAttributes } from './readingContext'
+import { readingId, runChecks } from './measurementChecks'
 import { NumberField } from './NumberField'
 import { PressBar } from './PressBar'
 import { usePressEntry, type PressMode } from './pressEntry'
@@ -121,6 +124,7 @@ function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: s
 }
 
 function ResponseInputs({ study, run, resp, ws, locked }: { locked: boolean; study: Study; run: Run; resp: Response; ws: Workspace }) {
+  const attributes = useReadingAttributes()
   const values = run.results[resp.id] ?? []
   const nCav = values.length || (resp.perCavity ? study.cavities : 1)
   const useGrid = responseUsesShots(resp) && (effectiveShotsPerRun(study) > 1 || Boolean(run.shotValues?.[resp.id]))
@@ -176,7 +180,7 @@ function ResponseInputs({ study, run, resp, ws, locked }: { locked: boolean; stu
                     return (
                       <td key={c}>
                         {resp.kind === 'rating' ? (
-                          <div className="segmented" role="group" aria-label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`}>
+                          <div {...attributes(readingId(resp.id, s, c))} className="segmented" role="group" aria-label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`}>
                             {[1, 2, 3, 4, 5].map((n) => (
                               <button key={n} className={v === n ? 'active' : ''} aria-pressed={v === n} onClick={() => setCell(s, c, v === n ? undefined : n)}>
                                 {n}
@@ -184,7 +188,7 @@ function ResponseInputs({ study, run, resp, ws, locked }: { locked: boolean; stu
                             ))}
                           </div>
                         ) : (
-                          <NumberField hideLabel label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`} value={v ?? undefined} quantity={q} units={study.units} min={0} onChange={(x) => setCell(s, c, x)} />
+                          <NumberField reading={readingId(resp.id, s, c)} hideLabel label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`} value={v ?? undefined} quantity={q} units={study.units} min={0} onChange={(x) => setCell(s, c, x)} />
                         )}
                       </td>
                     )
@@ -237,7 +241,7 @@ function ResponseInputs({ study, run, resp, ws, locked }: { locked: boolean; stu
           resp.kind === 'rating' ? (
             <div key={i} className="field">
               <span>{label(i)}</span>
-              <div className="segmented" role="group" aria-label={label(i)}>
+              <div {...attributes(readingId(resp.id, 0, i))} className="segmented" role="group" aria-label={label(i)}>
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button key={n} className={v === n ? 'active' : ''} aria-pressed={v === n} onClick={() => set(i, v === n ? undefined : n)}>
                     {n}
@@ -248,6 +252,7 @@ function ResponseInputs({ study, run, resp, ws, locked }: { locked: boolean; stu
           ) : (
             <NumberField
               key={i}
+              reading={readingId(resp.id, 0, i)}
               label={label(i)}
               value={v ?? undefined}
               quantity={resp.kind === 'continuous' ? resp.quantity : 'none'}
@@ -268,7 +273,8 @@ function RunMode({ study, ws, runId, onSelect, onClose, press }: { press: PressM
   const idx = Math.max(0, runs.findIndex((r) => r.id === runId))
   const run = runs[idx]
   const heading = useStepHeading(run.id, press.active)
-  const { reading, entryProps } = usePressEntry(press.active)
+  const checks = runChecks(study, run)
+  const { reading, check, entryProps } = usePressEntry(press.active, checks)
   const locked = press.active && run.status !== 'pending'
   const canPress = !run.archived && !designIsStale(study) && study.responses.length > 0
   const prev = idx > 0 ? runs[idx - 1] : null
@@ -329,7 +335,7 @@ function RunMode({ study, ws, runId, onSelect, onClose, press }: { press: PressM
   return (
     <section className="card runmode" {...entryProps}>
       {press.active ? (
-        <PressBar reading={reading} title={title} exit={press.toggle} jumpLabel={locked ? undefined : missing ? `Next blank (${missing})` : 'Review entries'}>
+        <PressBar check={check} reading={reading} title={title} exit={press.toggle} jumpLabel={locked ? undefined : missing ? `Next blank (${missing})` : 'Review entries'}>
           {setpoints}
         </PressBar>
       ) : (
@@ -375,9 +381,11 @@ function RunMode({ study, ws, runId, onSelect, onClose, press }: { press: PressM
       )}
 
       {study.responses.length === 0 && <p className="muted">No responses defined. Add them on the Design tab.</p>}
-      {study.responses.map((resp) => (
-        <ResponseInputs locked={locked} key={resp.id} study={study} run={run} resp={resp} ws={ws} />
-      ))}
+      <MeasurementReview key={run.id} checks={checks} notes={run.notes} onNotes={locked ? undefined : (notes) => updateRun(ws, run.id, { notes })}>
+        {study.responses.map((resp) => (
+          <ResponseInputs locked={locked} key={resp.id} study={study} run={run} resp={resp} ws={ws} />
+        ))}
+      </MeasurementReview>
 
       <label className="field">
         <span>Notes</span>

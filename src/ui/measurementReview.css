@@ -1,0 +1,24 @@
+.reading-review {
+  border-left: 4px solid var(--attention);
+  border-radius: 6px;
+  background: var(--attention-bg);
+  padding-inline: 14px;
+  overflow-wrap: anywhere;
+}
+.reading-review summary { cursor: pointer; padding-block: 10px; min-height: 48px; color: var(--attention); }
+.reading-review summary .small { display: block; margin-top: 2px; color: var(--text); }
+.reading-review[open] summary .small { display: none; }
+.reading-review[open] { padding-bottom: 12px; }
+.reading-review ul { list-style: none; padding: 0; margin: 0; }
+.reading-review li {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px; padding-block: 10px; border-top: 1px solid var(--border);
+}
+.reading-review li > div:first-child { flex: 1 1 260px; }
+input[data-check], .segmented[data-check] {
+  border: 2px solid var(--attention);
+  background-color: var(--attention-bg);
+}
+input[data-check="blank"], .segmented[data-check="blank"] { border-style: dashed; }
+.reading-review .btn { padding-inline: 10px; }
+.press .press-reading.has-check { color: var(--attention); }

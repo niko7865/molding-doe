@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { useReadingAttributes } from './readingContext'
 import { fromDisplay, toDisplay, unitLabel, type Quantity, type UnitSystem } from '../study/units'
 
 interface Props {
   label: string
+  reading?: string
   /** Stored metric value, or undefined when blank. */
   value: number | undefined
   quantity: Quantity
@@ -31,7 +33,8 @@ function represents(text: string, value: number | undefined, q: Quantity, units:
 }
 
 /** A number input that shows and accepts the user's unit system and reports metric values. */
-export function NumberField({ label, value, quantity, units, onChange, min, integer, hideLabel, row, unit: fixedUnit }: Props) {
+export function NumberField({ label, reading, value, quantity, units, onChange, min, integer, hideLabel, row, unit: fixedUnit }: Props) {
+  const attributes = useReadingAttributes()
   const [text, setText] = useState(() => format(value, quantity, units))
 
   // When the stored value or unit system changes from outside this field, re-format the text,
@@ -51,6 +54,7 @@ export function NumberField({ label, value, quantity, units, onChange, min, inte
       </span>
       <input
         type="number"
+        {...attributes(reading)}
         aria-label={row === undefined ? undefined : `${label}, row ${row}${unit ? ` (${unit})` : ''}`}
         inputMode="decimal"
         step={integer ? 1 : 'any'}

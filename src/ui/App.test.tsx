@@ -128,6 +128,52 @@ describe('App UI integration', () => {
     expect((screen.getAllByRole('spinbutton')[1] as HTMLInputElement).value).toBe('38.1')
   })
 
+  it('links a flagged run from the dashboard, preserves notes and clears the check after correction', async () => {
+    render(<App />)
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    click('Explore the demo study')
+    click('Press mode')
+    click('Reopen run')
+    const field = screen.getByRole('spinbutton', { name: 'Shot 1 cavity 1 (g)' }) as HTMLInputElement
+    field.focus()
+    fireEvent.change(field, { target: { value: '380' } })
+    expect(field.dataset.check).toBe('outlier')
+    expect(document.activeElement).toBe(field)
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toContain('median')
+    fireEvent.click(screen.getByText('1 reading to check'))
+    click('Add note')
+    fireEvent.change(screen.getByLabelText('Reason for keeping this reading'), { target: { value: 'Weighed twice' } })
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement
+    fireEvent.submit(dialog.querySelector('form')!)
+    if (dialog.open) dialog.close('confirm')
+    expect(await screen.findByText('Saved in notes')).toBeTruthy()
+    expect(field.value).toBe('380')
+    click('Exit press mode')
+    click('Dashboard')
+    click('Run 1 · 1 reading to check')
+    const notes = (screen.getByLabelText('Notes') as HTMLTextAreaElement).value
+    expect(notes).toContain('Purged 10 shots')
+    expect(notes).toContain('Part weight · Shot 1 · Cavity 1 · 380 g — Weighed twice')
+    fireEvent.click(screen.getByText('1 reading to check'))
+    click('Show reading')
+    const returned = screen.getByRole('spinbutton', { name: 'Shot 1 cavity 1 (g)' })
+    expect(document.activeElement).toBe(returned)
+    fireEvent.change(returned, { target: { value: '38.19' } })
+    expect(screen.queryByText('1 reading to check')).toBeNull()
+    expect(returned.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('points to an incomplete guide row in the active study', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    fireEvent.click(screen.getByRole('button', { name: /2\s*Molding studies/ }))
+    fireEvent.change(screen.getByLabelText(/Fill time, row 2 /), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Viscosity curve · 1 reading to check' }))
+    expect(screen.getByLabelText(/Fill time, row 2 /).getAttribute('data-check')).toBe('blank')
+    expect(screen.getByLabelText(/Fill time, row 1 /).hasAttribute('data-check')).toBe(false)
+  })
+
   it('shows failed autosaves in Run and clears the alert only after a successful save', async () => {
     vi.spyOn(IndexedDbStudyStore.prototype, 'save').mockRejectedValueOnce(new Error('Quota exceeded'))
     render(<App />)

@@ -8,6 +8,8 @@
   --accent-text: #ffffff;
   --danger: #b42318;
   --danger-bg: #fdecea;
+  --attention: #8b4a0e;
+  --attention-bg: #fff6e5;
   --info-bg: #e8f1fb;
   --viz-1: #2a78d6;
   --viz-2: #eb6834;
@@ -32,6 +34,8 @@
     --accent-text: #0d1117;
     --danger: #f47067;
     --danger-bg: #3a1d1d;
+    --attention: #ffc27c;
+    --attention-bg: #30261e;
     --info-bg: #1a2a3c;
     --viz-1: #3987e5;
     --viz-2: #d95926;
@@ -69,8 +73,6 @@ h1, h2 { margin: 0; line-height: 1.2; }
 .dashboard {
   --complete: #116b5b;
   --complete-bg: #e2f5ee;
-  --attention: #8b4a0e;
-  --attention-bg: #fff6e5;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -80,8 +82,6 @@ h1, h2 { margin: 0; line-height: 1.2; }
   .dashboard {
     --complete: #78d8be;
     --complete-bg: #183832;
-    --attention: #ffc27c;
-    --attention-bg: #30261e;
   }
 }
 .dash-header { gap: 16px; padding-block: 18px; }

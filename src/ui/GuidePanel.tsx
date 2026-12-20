@@ -34,6 +34,8 @@ import { formatValue } from './format'
 import { MaterialChecks } from './MaterialCard'
 import { rangeText } from './materialText'
 import { useStepHeading } from './useStepHeading'
+import { MeasurementReview } from './MeasurementReview'
+import { guideChecks, readingId } from './measurementChecks'
 import { NumberField } from './NumberField'
 import { PressBar, RecordedSettings } from './PressBar'
 import { usePressEntry, type PressMode } from './pressEntry'
@@ -145,7 +147,7 @@ interface Column<R> {
   set: (r: R, v: number | null) => R
 }
 
-function RowsTable<R>({ study, rows, columns, onChange, newRow, extra }: { study: Study; rows: R[]; columns: Column<R>[]; onChange: (rows: R[]) => void; newRow: () => R; extra?: { label: string; value: (r: R, i: number) => ReactNode } }) {
+function RowsTable<R>({ study, rows, columns, onChange, newRow, extra, table = 'main' }: { table?: string; study: Study; rows: R[]; columns: Column<R>[]; onChange: (rows: R[]) => void; newRow: () => R; extra?: { label: string; value: (r: R, i: number) => ReactNode } }) {
   return (
     <div className="table-wrap">
       <table className="entry measurements">
@@ -166,9 +168,9 @@ function RowsTable<R>({ study, rows, columns, onChange, newRow, extra }: { study
           {rows.map((r, i) => (
             <tr key={i}>
               <td>{i + 1}</td>
-              {columns.map((c) => (
+              {columns.map((c, j) => (
                 <td key={c.label}>
-                  <NumberField hideLabel label={c.label} row={i + 1} value={c.get(r) ?? undefined} quantity={c.quantity} units={study.units} onChange={(v) => onChange(rows.map((x, j) => (j === i ? c.set(x, v ?? null) : x)))} />
+                  <NumberField reading={readingId(table, i, j)} hideLabel label={c.label} row={i + 1} value={c.get(r) ?? undefined} quantity={c.quantity} units={study.units} onChange={(v) => onChange(rows.map((x, j) => (j === i ? c.set(x, v ?? null) : x)))} />
                 </td>
               ))}
               {extra && <td className="num" data-label={extra.label}>{extra.value(r, i)}</td>}
@@ -492,6 +494,7 @@ function BalanceStudy({ study, ws }: { study: Study; ws: Workspace }) {
         If the cavities are out of balance, mold short shots at about 10% and 50% full (shorten transfer, nothing else changes) and weigh each cavity. Uneven early shots point to the runners or gates; even early shots that drift apart later point to venting, wall thickness or cavity temperature.
       </p>
       <RowsTable<SeriesRow>
+        table="series"
         study={study}
         rows={series}
         onChange={setSeries}
@@ -577,7 +580,7 @@ function PressureDropStudy({ study, ws }: { study: Study; ws: Workspace }) {
                   <input aria-label={`Segment ${i + 1} name`} value={r.segment} onChange={(e) => set(g.rows.map((x, j) => (j === i ? { ...x, segment: e.target.value } : x)))} />
                 </td>
                 <td>
-                  <NumberField hideLabel label={`${r.segment} pressure`} value={r.pressure ?? undefined} quantity="pressure" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, pressure: v ?? null } : x)))} />
+                  <NumberField reading={readingId('main', i, 0)} hideLabel label={`${r.segment} pressure`} value={r.pressure ?? undefined} quantity="pressure" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, pressure: v ?? null } : x)))} />
                 </td>
                 <td>
                   <button className="link danger" aria-label={`Remove ${r.segment}`} onClick={() => set(g.rows.filter((_, j) => j !== i))}>
@@ -756,12 +759,13 @@ function PackHoldStep({ study, ws }: { study: Study; ws: Workspace }) {
         <li>At the hold pressure found, step hold time down 1 s at a time and weigh each part.</li>
       </ol>
       <div className="grid">
-        <NumberField label="Pack pressure" value={ph.packPressure ?? undefined} quantity="pressure" units={study.units} onChange={(v) => patch({ packPressure: v ?? null })} />
-        <NumberField label="Pack time" value={ph.packTime ?? undefined} quantity="time" units={study.units} onChange={(v) => patch({ packTime: v ?? null })} />
-        <NumberField label="Pack-only weight" value={ph.packOnlyWeight ?? undefined} quantity="mass" units={study.units} onChange={(v) => patch({ packOnlyWeight: v ?? null })} />
+        <NumberField reading={readingId('pack', 0, 0)} label="Pack pressure" value={ph.packPressure ?? undefined} quantity="pressure" units={study.units} onChange={(v) => patch({ packPressure: v ?? null })} />
+        <NumberField reading={readingId('pack', 0, 1)} label="Pack time" value={ph.packTime ?? undefined} quantity="time" units={study.units} onChange={(v) => patch({ packTime: v ?? null })} />
+        <NumberField reading={readingId('pack', 0, 2)} label="Pack-only weight" value={ph.packOnlyWeight ?? undefined} quantity="mass" units={study.units} onChange={(v) => patch({ packOnlyWeight: v ?? null })} />
       </div>
       <p className="small">Hold pressure step-down</p>
       <RowsTable<PRow>
+        table="pressure"
         study={study}
         rows={ph.pressureRows}
         onChange={(pressureRows) => patch({ pressureRows })}
@@ -773,6 +777,7 @@ function PackHoldStep({ study, ws }: { study: Study; ws: Workspace }) {
       />
       <p className="small">Hold time step-down</p>
       <RowsTable<TRow>
+        table="time"
         study={study}
         rows={ph.timeRows}
         onChange={(timeRows) => patch({ timeRows })}
@@ -1070,10 +1075,10 @@ function WindowStudy({ study, ws, go }: { study: Study; ws: Workspace; go?: (id:
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>
-                  <NumberField hideLabel label={temp.label} row={i + 1} value={row.temp ?? undefined} quantity="temperature" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, temp: v ?? null } : x)))} />
+                  <NumberField reading={readingId('main', i, 0)} hideLabel label={temp.label} row={i + 1} value={row.temp ?? undefined} quantity="temperature" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, temp: v ?? null } : x)))} />
                 </td>
                 <td>
-                  <NumberField hideLabel label="Hold pressure" row={i + 1} value={row.hold ?? undefined} quantity="pressure" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, hold: v ?? null } : x)))} />
+                  <NumberField reading={readingId('main', i, 1)} hideLabel label="Hold pressure" row={i + 1} value={row.hold ?? undefined} quantity="pressure" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, hold: v ?? null } : x)))} />
                 </td>
                 <td data-label="Result">
                   <select aria-label={`Result, row ${i + 1}`} value={row.outcome} onChange={(e) => set(g.rows.map((x, j) => (j === i ? { ...x, outcome: e.target.value as Row['outcome'] } : x)))}>
@@ -1225,7 +1230,7 @@ function ScrewRecoveryStudy({ study, ws }: { study: Study; ws: Workspace }) {
         {opts.ratio !== 1 ? `, divided by ratio ${fmt(opts.ratio)}` : ''}), raised in ~{pressureText(fromDisplay(100, 'pressure', 'imperial') / opts.ratio, study)} steps.
       </p>
       <div className="row">
-        <NumberField label="Screw speed" value={g.rpm ?? undefined} quantity="rotation" units={study.units} min={0} onChange={(v) => patch({ rpm: v ?? null })} />
+        <NumberField reading={readingId('screw', 0, 0)} label="Screw speed" value={g.rpm ?? undefined} quantity="rotation" units={study.units} min={0} onChange={(v) => patch({ rpm: v ?? null })} />
         <NumberField
           label="Max recovery range (s)"
           value={g.maxRange ?? DEFAULT_RECOVERY_RANGE}
@@ -1307,7 +1312,8 @@ export function GuidePanel({ ws, study, go, initialStudy, press }: { press: Pres
     }
   })
   const heading = useStepHeading(active, press.active)
-  const { reading, entryProps } = usePressEntry(press.active)
+  const checks = guideChecks(study, active)
+  const { reading, check, entryProps } = usePressEntry(press.active, checks)
   useEffect(() => {
     try {
       sessionStorage.setItem(positionKey, active)
@@ -1351,7 +1357,7 @@ export function GuidePanel({ ws, study, go, initialStudy, press }: { press: Pres
       </nav>
       <section className="card" {...entryProps}>
         {press.active ? (
-          <PressBar reading={reading} title={title} exit={press.toggle} jumpLabel={canMeasure ? 'Go to readings' : undefined}>
+          <PressBar check={check} reading={reading} title={title} exit={press.toggle} jumpLabel={canMeasure ? 'Go to readings' : undefined}>
             {canMeasure && <RecordedSettings study={study} step={active} />}
           </PressBar>
         ) : (
@@ -1382,7 +1388,9 @@ export function GuidePanel({ ws, study, go, initialStudy, press }: { press: Pres
           <p className="muted">Skipped. The report will flag it.</p>
         ) : (
           <>
-            <View study={study} ws={ws} go={go} />
+            <MeasurementReview key={active} checks={checks} notes={current?.notes ?? ''} onNotes={(notes) => setMeta({ notes })}>
+              <View study={study} ws={ws} go={go} />
+            </MeasurementReview>
             <ProcessSettings key={active} study={study} k={active} onChange={setMeta} />
           </>
         )}

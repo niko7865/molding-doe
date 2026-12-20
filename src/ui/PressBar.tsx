@@ -5,9 +5,10 @@ import { SETTINGS, variedSettings } from '../study/settings'
 import { formatValue } from './format'
 import { jumpToReading } from './pressEntry'
 
-export function PressBar({ title, children, exit, jumpLabel, reading }: {
+export function PressBar({ title, children, exit, jumpLabel, reading, check }: {
   title: ReactNode
   reading: string
+  check?: string
   children?: ReactNode
   exit: () => void
   jumpLabel?: string
@@ -27,8 +28,9 @@ export function PressBar({ title, children, exit, jumpLabel, reading }: {
       </div>
       {children}
       {jumpLabel && (
-        <p className="press-reading small">
+        <p className={check ? 'press-reading small has-check' : 'press-reading small'}>
           {reading || 'Enter moves forward · Shift + Enter moves back'}
+          {check && <span> · {check}</span>}
         </p>
       )}
     </div>
