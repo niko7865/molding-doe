@@ -4,6 +4,10 @@ A browser-only tool for developing a plastic injection molding process: it opens
 
 See [docs/PLAN.md](docs/PLAN.md) for the plan.
 
+## Study dashboard
+
+Open a study or the demo to see the mold setup, measurement progress, suggested settings and warnings. Select a setting to review its source measurements. Continue development opens the next unfinished study, DOE task or qualification step. A skipped study contributes no settings. The dashboard uses the same units and calculations as the guide, and opening it leaves the study file unchanged.
+
 ## Development
 
 ```sh

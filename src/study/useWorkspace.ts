@@ -176,8 +176,10 @@ export function useWorkspace() {
     async (file: File) => {
       try {
         open(parseStudy(await file.text()))
+        return true
       } catch (e) {
         setError(`${file.name}: ${e instanceof Error ? e.message : String(e)}`)
+        return false
       }
     },
     [open],

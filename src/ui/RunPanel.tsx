@@ -3,7 +3,7 @@ import type { SectionId } from '../app/sections'
 import { createCustomRun, defaultCustomBlock, designIsStale } from '../study/design'
 import { checkMachineLimits } from '../study/presets'
 import type { Response, Run, Study } from '../study/schema'
-import { cyclesBetweenShots, discardGuidance, effectiveShotsPerRun, meansFromShotGrid, responseUsesShots, setShotValues, withinRunSd } from '../study/shots'
+import { cyclesBetweenShots, discardGuidance, effectiveShotsPerRun, meansFromShotGrid, missingValues, responseUsesShots, setShotValues, withinRunSd } from '../study/shots'
 import { toDisplay, unitLabel } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
@@ -21,14 +21,6 @@ function byOrder(study: Study): Run[] {
 function updateRun(ws: Workspace, id: string, patch: Partial<Run>) {
   const updatedAt = new Date().toISOString()
   ws.update((s) => ({ ...s, runs: s.runs.map((r) => (r.id === id ? { ...r, ...patch, updatedAt } : r)) }))
-}
-
-function missingValues(run: Run, study: Study): number {
-  return study.responses.reduce((n, resp) => {
-    const grid = responseUsesShots(resp) ? run.shotValues?.[resp.id] : undefined
-    if (grid) return n + grid.reduce((acc, row) => acc + row.filter((v) => v === null).length, 0)
-    return n + (run.results[resp.id] ?? []).filter((v) => v === null).length
-  }, 0)
 }
 
 function RunSheet({ study, onOpen, onAddCustom }: { study: Study; onOpen: (id: string) => void; onAddCustom?: () => void }) {
@@ -545,8 +537,8 @@ function AddCustomRunCard({
   )
 }
 
-export function RunPanel({ ws, study, go }: { ws: Workspace; study: Study; go: (id: SectionId) => void }) {
-  const [openRun, setOpenRun] = useState<string | null>(null)
+export function RunPanel({ ws, study, go, initialRun }: { ws: Workspace; study: Study; go: (id: SectionId) => void; initialRun?: string }) {
+  const [openRun, setOpenRun] = useState<string | null>(initialRun ?? null)
   const [addingCustom, setAddingCustom] = useState(false)
   if (study.runs.length === 0) {
     return (

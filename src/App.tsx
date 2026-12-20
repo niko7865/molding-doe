@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { SECTIONS, visibleSections, type SectionId } from './app/sections'
+import type { GuideKey } from './guide/studies'
 import { doeEnabled } from './study/schema'
 import { useWorkspace } from './study/useWorkspace'
 import { AnalyzePanel, type AnalysisView } from './ui/AnalyzePanel'
+import { DashboardPanel } from './ui/DashboardPanel'
 import { DialogProvider } from './ui/DialogProvider'
 import { DoeOffPanel } from './ui/DoeOffPanel'
 import { GuidePanel } from './ui/GuidePanel'
@@ -15,11 +17,26 @@ import { StudyPanel } from './ui/StudyPanel'
 
 function App() {
   const ws = useWorkspace()
-  const [{ active, view }, setPage] = useState<{ active: SectionId; view?: AnalysisView }>({ active: 'intro' })
+  const [page, setPage] = useState<{
+    active?: SectionId
+    view?: AnalysisView
+    guide?: GuideKey
+    run?: string
+    setup?: 'press' | 'material'
+  }>({})
+  const home = ws.study ? 'dashboard' : 'intro'
+  const active = page.active ?? home
+  const homeLabel = ws.study ? 'Dashboard' : 'Introduction'
   function go(active: SectionId, view?: AnalysisView) {
     setPage({ active, view })
     window.scrollTo(0, 0)
   }
+  useLayoutEffect(() => {
+    if (!page.setup) return
+    const heading = document.getElementById(`setup-${page.setup}`)
+    heading?.focus({ preventScroll: true })
+    heading?.scrollIntoView({ block: 'start' })
+  }, [page.setup])
   const section = SECTIONS.find((s) => s.id === active)!
   const doe = !!ws.study && doeEnabled(ws.study)
   const steps = visibleSections(doe)
@@ -34,7 +51,7 @@ function App() {
           <h1>Molding process development</h1>
           {ws.study && (
             <>
-              <span className="study-name muted">{ws.study.name || 'Untitled study'}</span>
+              {active !== 'dashboard' && <span className="study-name muted">{ws.study.name || 'Untitled study'}</span>}
               <span className={`save-status small ${currentFailed ? 'failed' : ws.saved ? 'saved' : ''}`} role="status">
                 {currentFailed ? 'Save failed' : !ws.persistent ? 'Session only' : ws.saved ? 'Saved in this browser' : 'Saving…'}
               </span>
@@ -56,13 +73,14 @@ function App() {
           <label className="compact-step">
             <span className="sr-only">Workflow step</span>
             <select value={optional ? 'design' : active} onChange={(e) => go(e.target.value as SectionId)}>
-              <option value="intro">Introduction</option>
+              <option value={home}>{homeLabel}</option>
+              {ws.study && <option value="intro">Introduction</option>}
               {steps.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.label}</option>)}
               {!doe && <option value="design">+ DOE (optional)</option>}
             </select>
           </label>
-          <button className={active === 'intro' ? 'step active' : 'step'} aria-current={active === 'intro' ? 'page' : undefined} onClick={() => go('intro')}>
-            Introduction
+          <button className={active === home ? 'step active' : 'step'} aria-current={active === home ? 'page' : undefined} onClick={() => go(home)}>
+            {homeLabel}
           </button>
           {steps.map((s, i) => (
             <button
@@ -94,16 +112,24 @@ function App() {
                 <button className="btn primary" onClick={() => go('study')}>Start or open a study</button>
               </div>
             </section>
+          ) : active === 'dashboard' ? (
+            <DashboardPanel
+              study={ws.study}
+              go={go}
+              openGuide={(guide) => setPage({ active: 'guide', guide })}
+              openRun={(run) => setPage({ active: 'run', run })}
+              openSetup={(setup) => setPage({ active: 'study', setup })}
+            />
           ) : section.doe && !doe ? (
             <DoeOffPanel ws={ws} />
           ) : active === 'guide' ? (
-            <GuidePanel key={ws.study.id} ws={ws} study={ws.study} go={go} />
+            <GuidePanel initialStudy={page.guide} key={ws.study.id} ws={ws} study={ws.study} go={go} />
           ) : active === 'design' ? (
             <DesignPanel ws={ws} study={ws.study} go={go} />
           ) : active === 'run' ? (
-            <RunPanel ws={ws} study={ws.study} go={go} />
+            <RunPanel initialRun={page.run} ws={ws} study={ws.study} go={go} />
           ) : active === 'analyze' ? (
-            <AnalyzePanel initialView={view} ws={ws} study={ws.study} />
+            <AnalyzePanel initialView={page.view} ws={ws} study={ws.study} />
           ) : active === 'qualification' ? (
             <QualificationPanel ws={ws} study={ws.study} go={go} />
           ) : (

@@ -24,6 +24,7 @@ describe('App UI integration', () => {
   it('focuses the next study, preserves editing focus and resumes from the compact selector', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    fireEvent.click(screen.getByRole('button', { name: /2\s*Molding studies/ }))
     const field = screen.getByRole('spinbutton', { name: 'Injection speed, row 1 (mm/s)' })
     field.focus()
     fireEvent.change(field, { target: { value: '20' } })
@@ -39,11 +40,12 @@ describe('App UI integration', () => {
   it('keeps the guide selection separate for each project and leads to qualification without DOE', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
-    fireEvent.change(screen.getByLabelText('Active molding study'), { target: { value: 'cooling' } })
+    fireEvent.click(screen.getByRole('button', { name: /Cooling time .*Done/ }))
     fireEvent.click(screen.getByRole('button', { name: /1\s*Study/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     fireEvent.change(screen.getByLabelText('Study name'), { target: { value: 'New mold' } })
     fireEvent.click(screen.getByRole('button', { name: 'New study' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue development' }))
     fireEvent.click(screen.getByRole('button', { name: /Next: Molding studies/ }))
     expect(screen.getByRole('heading', { name: 'Viscosity curve' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Active molding study'), { target: { value: 'screwRecovery' } })
@@ -51,6 +53,20 @@ describe('App UI integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next: Report/ }))
     expect(screen.queryByRole('link', { name: 'Analysis' })).toBeNull()
     expect(screen.getByRole('link', { name: /Qualification & sign-off/ })).toBeTruthy()
+  })
+
+  it('links suggested settings and a pending DOE run directly from the dashboard', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    expect(screen.getByRole('button', { name: 'View report' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Hold time From Gate seal/ }))
+    expect(screen.getByRole('heading', { name: 'Gate seal' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /4\s*Run/ }))
+    fireEvent.click(screen.getByRole('button', { name: '2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen run' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue development' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Run 2 of/ }))
   })
 
   it('moves focus to changed run settings in both directions', () => {
@@ -81,7 +97,7 @@ describe('App UI integration', () => {
   it('validates inverted cooling specs in the demo study', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
-    fireEvent.click(screen.getByRole('button', { name: /Cooling time/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Cooling time .*Done/ }))
 
     const specLow = screen.getByLabelText(/Spec low/) as HTMLInputElement
     const specHigh = screen.getByLabelText(/Spec high/) as HTMLInputElement

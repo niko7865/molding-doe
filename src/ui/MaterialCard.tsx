@@ -33,7 +33,7 @@ export function MaterialCard({ ws, study }: { ws: Workspace; study: Study }) {
   return (
     <section className="card">
       <div className="row spread">
-        <h2>Material</h2>
+        <h2 id="setup-material" tabIndex={-1}>Material</h2>
         {m ? (
           <button
             className="link danger"

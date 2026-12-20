@@ -52,7 +52,7 @@ function Banner({ kind, children, onClose }: { kind: 'error' | 'info'; children:
   )
 }
 
-function StartScreen({ ws }: { ws: Workspace }) {
+function StartScreen({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }) {
   const [name, setName] = useState('')
   const dialog = useDialog()
   return (
@@ -63,7 +63,9 @@ function StartScreen({ ws }: { ws: Workspace }) {
           className="row"
           onSubmit={(e) => {
             e.preventDefault()
-            if (name.trim()) ws.create(name.trim())
+            if (!name.trim()) return
+            ws.create(name.trim())
+            go?.('dashboard')
           }}
         >
           <label className="field grow">
@@ -75,8 +77,8 @@ function StartScreen({ ws }: { ws: Workspace }) {
           </button>
         </form>
         <div className="row">
-          <FilePicker label="Open study file…" onFile={ws.openFile} />
-          <button className="btn" type="button" onClick={ws.openDemo}>
+          <FilePicker label="Open study file…" onFile={async (file) => { if (await ws.openFile(file)) go?.('dashboard') }} />
+          <button className="btn" type="button" onClick={() => { ws.openDemo(); go?.('dashboard') }}>
             Open the demo study
           </button>
         </div>
@@ -92,7 +94,7 @@ function StartScreen({ ws }: { ws: Workspace }) {
           <ul className="list">
             {ws.recent.map((s) => (
               <li key={s.id}>
-                <button className="link" onClick={() => ws.openRecent(s.id)}>
+                <button className="link" onClick={async () => { if (await ws.openRecent(s.id)) go?.('dashboard') }}>
                   {s.name}
                 </button>
                 <span className="muted">
@@ -510,7 +512,7 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
 
       <section className="card">
         <div className="row spread">
-          <h2>Press</h2>
+          <h2 id="setup-press" tabIndex={-1}>Press</h2>
           {machine ? (
             <button className="link danger" onClick={() => set({ machine: null })}>
               Remove press
@@ -636,7 +638,7 @@ export function StudyPanel({ ws, go }: { ws: Workspace; go?: (id: SectionId) => 
           {ws.error}
         </Banner>
       )}
-      {ws.study ? <StudyEditor ws={ws} study={ws.study} go={go} /> : <StartScreen ws={ws} />}
+      {ws.study ? <StudyEditor ws={ws} study={ws.study} go={go} /> : <StartScreen ws={ws} go={go} />}
     </>
   )
 }

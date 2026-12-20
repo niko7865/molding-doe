@@ -1,4 +1,4 @@
-export type SectionId = 'intro' | 'study' | 'guide' | 'design' | 'run' | 'analyze' | 'qualification' | 'report'
+export type SectionId = 'dashboard' | 'intro' | 'study' | 'guide' | 'design' | 'run' | 'analyze' | 'qualification' | 'report'
 
 export interface Section {
   id: SectionId
@@ -10,6 +10,7 @@ export interface Section {
 
 /** Top-level workflow, in the order a study normally moves through it. */
 export const SECTIONS: Section[] = [
+  { id: 'dashboard', label: 'Dashboard', summary: 'Review progress, measurements and suggested process settings.' },
   { id: 'intro', label: 'Introduction', summary: 'What the tool is for and how to use it.' },
   { id: 'study', label: 'Study', summary: 'Open, save and merge study files; set mold, press and units.' },
   { id: 'guide', label: 'Molding studies', summary: 'Viscosity curve, cavity balance, pressure drop, process window, gate seal, cooling time, screw recovery.' },
@@ -22,5 +23,5 @@ export const SECTIONS: Section[] = [
 
 /** The numbered workflow steps to show: the DOE ones only when the stage is on. */
 export function visibleSections(doe: boolean): Section[] {
-  return SECTIONS.filter((s) => s.id !== 'intro' && (doe || !s.doe))
+  return SECTIONS.filter((s) => s.id !== 'dashboard' && s.id !== 'intro' && (doe || !s.doe))
 }

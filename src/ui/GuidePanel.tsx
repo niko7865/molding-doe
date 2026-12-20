@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { SectionId } from '../app/sections'
 import { GUIDE_STUDIES, maxPressure, pressRatio, statusOf } from '../guide/info'
 import {
@@ -1293,9 +1293,10 @@ export function GuideResult({ study, k }: { study: Study; k: GuideKey }) {
   return <View study={study} />
 }
 
-export function GuidePanel({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId) => void }) {
+export function GuidePanel({ ws, study, go, initialStudy }: { ws: Workspace; study: Study; go?: (id: SectionId) => void; initialStudy?: GuideKey }) {
   const positionKey = `molding-doe:guide:${study.id}`
-  const [active, selectStudy] = useState<GuideKey>(() => {
+  const [active, setActive] = useState<GuideKey>(() => {
+    if (initialStudy) return initialStudy
     try {
       const last = sessionStorage.getItem(positionKey)
       return GUIDE_STUDIES.find((s) => s.key === last)?.key ?? 'viscosity'
@@ -1304,14 +1305,13 @@ export function GuidePanel({ ws, study, go }: { ws: Workspace; study: Study; go?
     }
   })
   const heading = useStepHeading(active)
-  function setActive(key: GuideKey) {
-    selectStudy(key)
+  useEffect(() => {
     try {
-      sessionStorage.setItem(positionKey, key)
+      sessionStorage.setItem(positionKey, active)
     } catch {
       // Navigation still works when browser storage is unavailable.
     }
-  }
+  }, [active, positionKey])
   const index = GUIDE_STUDIES.findIndex((s) => s.key === active)
   const info = GUIDE_STUDIES[index]
   const next = GUIDE_STUDIES[index + 1]

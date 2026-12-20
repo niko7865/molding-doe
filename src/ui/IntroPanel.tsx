@@ -14,7 +14,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
         </p>
         <div className="row">
           {ws.study ? (
-            <button className="btn primary" onClick={() => go('guide')}>
+            <button className="btn primary" onClick={() => go('dashboard')}>
               Continue “{ws.study.name || 'Untitled study'}”
             </button>
           ) : (
@@ -26,7 +26,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
             className="btn"
             onClick={() => {
               ws.openDemo()
-              go('guide')
+              go('dashboard')
             }}
           >
             Explore the demo study
@@ -39,7 +39,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
             <ul className="list">
               {ws.recent.slice(0, 3).map((s) => (
                 <li key={s.id}>
-                  <button className="link" onClick={() => ws.openRecent(s.id).then((ok) => ok && go('guide'))}>
+                  <button className="link" onClick={() => ws.openRecent(s.id).then((ok) => ok && go('dashboard'))}>
                     {s.name || 'Untitled study'}
                   </button>
                   <span className="muted small">

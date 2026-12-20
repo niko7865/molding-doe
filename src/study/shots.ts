@@ -6,6 +6,15 @@ export function responseUsesShots(resp: Response): boolean {
   return resp.kind !== 'passfail'
 }
 
+/** Count the blank measurement cells shown in run mode. */
+export function missingValues(run: Run, study: Study): number {
+  return study.responses.reduce((n, resp) => {
+    const grid = responseUsesShots(resp) ? run.shotValues?.[resp.id] : undefined
+    if (grid) return n + grid.reduce((acc, row) => acc + row.filter((v) => v === null).length, 0)
+    return n + (run.results[resp.id] ?? []).filter((v) => v === null).length
+  }, 0)
+}
+
 /** Configured measured shots per run for the design (defaults to 1 for older studies). */
 export function effectiveShotsPerRun(study: Study): number {
   return study.design?.shotsPerRun ?? 1
