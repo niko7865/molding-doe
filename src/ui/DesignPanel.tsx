@@ -151,6 +151,12 @@ function ResponsesCard({ study, ws }: { study: Study; ws: Workspace }) {
               <input type="checkbox" checked={r.perCavity} disabled={study.cavities === 1} onChange={(e) => patch(r.id, { perCavity: e.target.checked })} />
               Per cavity
             </label>
+            {r.kind === 'continuous' && (
+              <label className="check" title="Press-monitored output (e.g. peak pressure, cushion, fill time) used for monitoring limits">
+                <input type="checkbox" checked={Boolean(r.monitored)} onChange={(e) => patch(r.id, { monitored: e.target.checked || undefined })} />
+                Monitored
+              </label>
+            )}
             <button className="link danger" onClick={() => setResponses(study.responses.filter((x) => x.id !== r.id))}>
               Remove
             </button>

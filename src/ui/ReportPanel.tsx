@@ -9,7 +9,7 @@ import { doeEnabled, type Study } from '../study/schema'
 import { unitLabel } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { GUIDE_STUDIES, statusOf } from '../guide/info'
-import { EffectCharts, FactorPlots, ModelSummary, ResidualPlots } from './AnalyzePanel'
+import { EffectCharts, FactorPlots, ModelSummary, ResidualPlots, TolerancesReport } from './AnalyzePanel'
 import { fmt } from './chartUtils'
 import { formatValue } from './format'
 import { GuideResult } from './GuidePanel'
@@ -135,7 +135,7 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
   const defaults = goals.length ? goals : all.filter((s) => s.stat !== 'cavity' && s.stat !== 'shotSd').map((s) => s.key)
   const [picked, setPicked] = useState<string[] | null>(null)
   const keys = picked ?? defaults
-  const [include, setInclude] = useState({ guide: true, runs: true, analysis: true, optimum: true })
+  const [include, setInclude] = useState({ guide: true, runs: true, analysis: true, optimum: true, tolerances: true })
   const names = useMemo(() => factorNames(study), [study])
   const [printed] = useState(() => new Date().toLocaleDateString())
   const done = study.runs.filter((r) => r.status === 'done').length
@@ -181,6 +181,7 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
                 ['runs', 'Run table'],
                 ['analysis', 'Analysis'],
                 ['optimum', 'Optimum and confirmation'],
+                ['tolerances', 'Process tolerances'],
               ] as const
             )
               .filter(([k]) => doe || k === 'guide')
@@ -354,6 +355,13 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
             <OptimumReport study={study} />
           </section>
         )}
+
+        {doe && include.tolerances && (
+          <section className="report-section">
+            <h2>Process tolerances and alarm limits</h2>
+            <TolerancesReport study={study} />
+          </section>
+        )}
       </article>
     </>
   )
@@ -416,7 +424,7 @@ function GuideReport({ study, doe }: { study: Study; doe: boolean }) {
       <SettingsReport study={study} />
       {notDone.length > 0 && (
         <p className="banner info">
-          {notDone.length} of 6 molding studies {notDone.length === 1 ? 'was' : 'were'} skipped or not done: {notDone.map((g) => g.title.toLowerCase()).join(', ')}.{' '}
+          {notDone.length} of {GUIDE_STUDIES.length} molding studies {notDone.length === 1 ? 'was' : 'were'} skipped or not done: {notDone.map((g) => g.title.toLowerCase()).join(', ')}.{' '}
           {doe ? 'The DOE results hold only for the process as it was run.' : 'The process has not been checked against what those studies would show.'}
         </p>
       )}

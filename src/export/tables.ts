@@ -3,6 +3,7 @@ import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, pro
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
 import { responseUsesShots } from '../study/shots'
+import { computeProcessTolerances } from '../study/tolerances'
 import { toDisplay, unitLabel } from '../study/units'
 import type { Cell, Sheet } from './xlsx'
 
@@ -291,14 +292,38 @@ export function shotsTable(study: Study): Cell[][] {
   return [header, ...rows]
 }
 
+export function tolerancesTable(study: Study): Cell[][] {
+  if (!doeEnabled(study) || !study.design || !study.runs.length) return []
+  const res = computeProcessTolerances(study)
+  if (!res.specResponses.length || !res.factors.length) return []
+  return [
+    ['Factor', 'Unit', 'Setpoint', 'Tolerance low', 'Tolerance high', 'Alarm low', 'Alarm high', 'Limiting response'],
+    ...res.factors.map((ft): Cell[] => {
+      const limiters = [ft.limitingLow && `low: ${ft.limitingLow}`, ft.limitingHigh && `high: ${ft.limitingHigh}`].filter(Boolean).join('; ') || 'tested range'
+      return [
+        ft.factor.name,
+        unitLabel(ft.factor.quantity, study.units) || null,
+        clean(toDisplay(ft.setpoint, ft.factor.quantity, study.units)),
+        clean(toDisplay(ft.low, ft.factor.quantity, study.units)),
+        clean(toDisplay(ft.high, ft.factor.quantity, study.units)),
+        clean(toDisplay(ft.alarmLow, ft.factor.quantity, study.units)),
+        clean(toDisplay(ft.alarmHigh, ft.factor.quantity, study.units)),
+        limiters,
+      ]
+    }),
+  ]
+}
+
 export function workbook(study: Study): Sheet[] {
   const settings = settingsSheet(study)
   const doe = doeEnabled(study)
   const shots = doe ? shotsTable(study) : []
+  const tolerances = doe ? tolerancesTable(study) : []
   return [
     ...(doe && study.runs.length ? [{ name: 'Runs', rows: runTable(study) }] : []),
     ...(shots.length ? [{ name: 'Shots', rows: shots }] : []),
     ...(doe && study.factors.length ? [{ name: 'Factors', rows: factorTable(study) }] : []),
+    ...(tolerances.length ? [{ name: 'Tolerances', rows: tolerances }] : []),
     ...(settings.length ? [{ name: 'Process settings', rows: settings }] : []),
     ...guideSheets(study),
   ]

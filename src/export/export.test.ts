@@ -39,7 +39,7 @@ describe('xlsx', () => {
   it('writes a zip with the workbook parts and molding study sheets', () => {
     const s = demoStudy()
     const sheets = workbook(s)
-    const guideNames = sheets.map((x) => x.name).filter((n) => !['Runs', 'Shots', 'Factors', 'Process settings'].includes(n))
+    const guideNames = sheets.map((x) => x.name).filter((n) => !['Runs', 'Shots', 'Factors', 'Tolerances', 'Process settings'].includes(n))
     expect(guideNames).toEqual(['Viscosity curve', 'Cavity balance', 'Pressure drop', 'Process window', 'Gate seal', 'Cooling time', 'Screw recovery'])
     const bytes = buildXlsx(sheets)
     const text = new TextDecoder().decode(bytes)
@@ -48,6 +48,7 @@ describe('xlsx', () => {
     for (const part of ['[Content_Types].xml', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/styles.xml']) expect(text).toContain(part)
     expect(text).toContain('<sheet name="Runs"')
     expect(text).toContain('<sheet name="Shots"')
+    expect(text).toContain('<sheet name="Tolerances"')
     expect(text).toContain('<sheet name="Viscosity curve"')
     expect(text).toContain('Boss height cavity 1 (mm)')
     // Also exports molding studies when the DOE stage is off.

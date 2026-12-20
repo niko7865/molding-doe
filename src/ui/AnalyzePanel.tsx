@@ -34,14 +34,15 @@ import {
 } from '../study/analysis'
 import { checkMachineLimits } from '../study/presets'
 import type { Factor, SeriesSettings, Study } from '../study/schema'
-import { fromDisplay, unitLabel } from '../study/units'
+import { computeMonitoringLimits, computeProcessTolerances, sensitivityCurve, type ToleranceBasis } from '../study/tolerances'
+import { deltaToDisplay, fromDisplay, toDisplay, unitLabel } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
 import { ContourChart, LinePanels, ParetoChart, ScatterChart, SurfaceChart, type LinePanel } from './charts'
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
 
-type View = 'model' | 'optimize' | 'confirm'
+type View = 'model' | 'optimize' | 'confirm' | 'tolerances'
 
 const p = (v: number | null) => (v === null ? '–' : v < 0.0001 ? '<0.0001' : v.toFixed(4))
 const num = (v: number | null) => (v === null ? '–' : fmt(v))
@@ -983,6 +984,220 @@ function ConfirmView({ study, ws }: { study: Study; ws: Workspace }) {
   )
 }
 
+const BASIS_LABEL: Record<ToleranceBasis, string> = { pi95: '95% PI', pi90: '90% PI', mean: 'Model mean' }
+
+export function TolerancesReport({ study }: { study: Study }) {
+  const res = useMemo(() => computeProcessTolerances(study), [study])
+  if (res.specResponses.length === 0) {
+    return <p className="muted">Add spec limits on at least one continuous response on the Design tab to compute process tolerances.</p>
+  }
+  const fmtBound = (v: number, f: Factor, clipped: boolean) => `${formatValue(v, f.quantity, study, false)}${clipped ? '*' : ''}`
+  return (
+    <>
+      <p className="small muted">
+        Basis: <strong>{BASIS_LABEL[res.basis]}</strong> · Alarm limits at <strong>{Math.round(res.alarmFraction * 100)}%</strong> of each tolerance. Tolerances combine the DOE model with completed molding study limits (gate seal, cooling time, viscosity curve, process window, screw recovery) and material datasheet ranges. Calculated one factor at a time with other factors held at setpoint; simultaneous drift across multiple factors is tighter.
+      </p>
+      {!res.setpointOk && (
+        <p className="warn small">
+          No margin at {BASIS_LABEL[res.basis]}: the interval at the setpoint already exceeds spec limits for {res.failingAtSetpoint.join(', ')}.
+        </p>
+      )}
+      {res.constraintWarnings.length > 0 && (
+        <ul className="notes warn small">
+          {res.constraintWarnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+      <div className="table-wrap">
+        <table>
+          <caption>Process tolerances and alarm limits</caption>
+          <thead>
+            <tr>
+              <th>Factor</th>
+              <th className="num">Setpoint</th>
+              <th className="num">Tolerance range</th>
+              <th className="num">Alarm limits</th>
+              <th>Limiting response</th>
+            </tr>
+          </thead>
+          <tbody>
+            {res.factors.map((ft) => {
+              const unit = unitLabel(ft.factor.quantity, study.units)
+              const tolSpread = `-${fmt(deltaToDisplay(ft.minus, ft.factor.quantity, study.units))} / +${fmt(deltaToDisplay(ft.plus, ft.factor.quantity, study.units))}`
+              const limiters = [ft.limitingLow && `low: ${ft.limitingLow}`, ft.limitingHigh && `high: ${ft.limitingHigh}`].filter(Boolean).join('; ') || 'tested range'
+              return (
+                <tr key={ft.factor.id}>
+                  <td>
+                    {ft.factor.name}
+                    {unit ? ` (${unit})` : ''}
+                  </td>
+                  <td className="num">{formatValue(ft.setpoint, ft.factor.quantity, study, false)}</td>
+                  <td className="num">
+                    {fmtBound(ft.low, ft.factor, ft.clippedLow)} to {fmtBound(ft.high, ft.factor, ft.clippedHigh)} <span className="muted small">({tolSpread})</span>
+                  </td>
+                  <td className="num">
+                    {formatValue(ft.alarmLow, ft.factor.quantity, study, false)} to {formatValue(ft.alarmHigh, ft.factor.quantity, study, false)}
+                  </td>
+                  <td>{limiters}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">* Reached the tested DOE range boundary without exceeding a spec limit.</p>
+    </>
+  )
+}
+
+function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
+  const res = useMemo(() => computeProcessTolerances(study), [study])
+  const [chartRespId, setChartRespId] = useState<string>('')
+  const continuous = study.responses.filter((r) => r.kind === 'continuous')
+  const defaultMon = continuous.find((r) => r.monitored)?.id ?? continuous[0]?.id ?? ''
+  const [monId, setMonId] = useState<string>(defaultMon)
+
+  const setPref = (patch: Partial<NonNullable<NonNullable<Study['analysis']>['tolerances']>>) => {
+    ws.update((s) => ({
+      ...s,
+      analysis: {
+        ...(s.analysis ?? { series: {} }),
+        tolerances: { ...(s.analysis?.tolerances ?? {}), ...patch },
+      },
+    }))
+  }
+
+  const activeSpec = res.specResponses.find((x) => x.response.id === chartRespId) ?? res.specResponses[0]
+  const monitoring = useMemo(() => (monId ? computeMonitoringLimits(study, monId) : []), [study, monId])
+
+  return (
+    <>
+      <section className="card">
+        <div className="row spread">
+          <h2>Process tolerances &amp; alarm limits</h2>
+        </div>
+        <div className="row">
+          <fieldset className="field">
+            <legend>Margin basis</legend>
+            <div className="segmented">
+              {(['pi95', 'pi90', 'mean'] as ToleranceBasis[]).map((b) => (
+                <button key={b} type="button" className={res.basis === b ? 'active' : ''} aria-pressed={res.basis === b} onClick={() => setPref({ basis: b })}>
+                  {BASIS_LABEL[b]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <NumberField
+            label="Alarm limit (% of tolerance)"
+            value={Math.round(res.alarmFraction * 100)}
+            quantity="none"
+            units="metric"
+            min={1}
+            onChange={(v) => v !== undefined && v > 0 && v <= 100 && setPref({ alarmFraction: v / 100 })}
+          />
+        </div>
+        {!res.setpointOk && res.basis === 'pi95' && (
+          <p className="banner info">
+            No margin at 95% PI: the prediction interval at the setpoint already exceeds spec limits for {res.failingAtSetpoint.join(', ')}. Switch to <strong>90% PI</strong> or <strong>Model mean</strong> to inspect sensitivity.
+          </p>
+        )}
+        <TolerancesReport study={study} />
+      </section>
+
+      {activeSpec && (
+        <section className="card">
+          <div className="row spread">
+            <h2>Sensitivity charts</h2>
+            <label className="field">
+              <span>Response</span>
+              <select value={activeSpec.response.id} onChange={(e) => setChartRespId(e.target.value)}>
+                {res.specResponses.map((x) => (
+                  <option key={x.response.id} value={x.response.id}>
+                    {x.response.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="charts">
+            {res.factors.map((ft) => {
+              const pts = sensitivityCurve(study, ft.factorIndex, activeSpec.analysis, res.setpoint, res.basis)
+              const fUnit = unitLabel(ft.factor.quantity, study.units)
+              const yUnit = unitLabel(activeSpec.response.quantity, study.units)
+              return (
+                <ScatterChart
+                  key={ft.factor.id}
+                  title={`${activeSpec.response.name} vs ${ft.factor.name}`}
+                  points={pts.map((pt) => ({ x: pt.x, y: pt.fit, highlight: true }))}
+                  curve={res.basis === 'mean' ? undefined : pts.map((pt) => ({ x: pt.x, y: pt.hi }))}
+                  xLabel={fUnit ? `${ft.factor.name} (${fUnit})` : ft.factor.name}
+                  yLabel={yUnit ? `${activeSpec.response.name} (${yUnit})` : activeSpec.response.name}
+                  band={[activeSpec.specLow, activeSpec.specHigh]}
+                  vline={{ x: toDisplay(ft.setpoint, ft.factor.quantity, study.units), label: 'Setpoint' }}
+                  connect
+                />
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      <section className="card">
+        <h2>Monitoring limits</h2>
+        <p className="muted small">Correlates spec&apos;d part responses against a press-monitored output (peak pressure, cushion, fill time) across the DOE runs (Johnson p247–250).</p>
+        {continuous.length < 2 ? (
+          <p className="muted small">Add at least two continuous responses (one monitored output and one spec&apos;d part response) to compute monitoring limits.</p>
+        ) : (
+          <>
+            <label className="field">
+              <span>Monitored output</span>
+              <select value={monId} onChange={(e) => setMonId(e.target.value)}>
+                {continuous.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                    {r.monitored ? ' (monitored)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {monitoring.length === 0 ? (
+              <p className="muted small">No other spec&apos;d continuous responses have at least 3 paired runs with this output.</p>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Part response</th>
+                      <th className="num">n</th>
+                      <th className="num">R²</th>
+                      <th className="num">Implied limit low</th>
+                      <th className="num">Implied limit high</th>
+                      <th>Strength</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {monitoring.map((m) => (
+                      <tr key={m.partResponse.id}>
+                        <td>{m.partResponse.name}</td>
+                        <td className="num">{m.n}</td>
+                        <td className="num">{(m.rSquared * 100).toFixed(0)}%</td>
+                        <td className="num">{m.limitLow !== null ? `${fmt(m.limitLow)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
+                        <td className="num">{m.limitHigh !== null ? `${fmt(m.limitHigh)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
+                        <td>{m.rSquared >= 0.7 ? 'Strong' : m.rSquared >= 0.5 ? 'Moderate' : 'Weak (use with caution)'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </>
+  )
+}
+
 export function AnalyzePanel({ ws, study }: { ws: Workspace; study: Study }) {
   const [view, setView] = useState<View>('model')
   const [seriesKey, setSeriesKey] = useState('')
@@ -1004,6 +1219,7 @@ export function AnalyzePanel({ ws, study }: { ws: Workspace; study: Study }) {
               ['model', 'Model'],
               ['optimize', 'Optimize'],
               ['confirm', 'Confirm'],
+              ['tolerances', 'Tolerances'],
             ] as const
           ).map(([id, label]) => (
             <button key={id} role="tab" aria-selected={view === id} className={view === id ? 'active' : ''} onClick={() => setView(id)}>
@@ -1018,6 +1234,7 @@ export function AnalyzePanel({ ws, study }: { ws: Workspace; study: Study }) {
       {view === 'model' && <ModelView study={study} ws={ws} seriesKey={seriesKey} setSeriesKey={setSeriesKey} />}
       {view === 'optimize' && <OptimizeView study={study} ws={ws} />}
       {view === 'confirm' && <ConfirmView study={study} ws={ws} />}
+      {view === 'tolerances' && <TolerancesView study={study} ws={ws} />}
     </>
   )
 }

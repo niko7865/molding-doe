@@ -105,6 +105,8 @@ export const responseSchema = z.object({
   specHigh: z.number().optional(),
   /** Optional nominal target (stored metric). */
   target: z.number().optional(),
+  /** Press-monitored output (e.g. peak pressure, cushion, fill time) used for monitoring limits. */
+  monitored: z.boolean().optional(),
 })
 
 export const runSchema = z.object({
@@ -160,6 +162,14 @@ export const analysisSchema = z.object({
   optimum: z.array(z.number()).optional(),
   /** Confirmation results: series key → one value per confirmation run. */
   confirmation: z.object({ runs: z.number().int().min(1), values: z.record(z.string(), z.array(z.number().nullable())) }).optional(),
+  /** Process tolerance and alarm limit preferences. */
+  tolerances: z
+    .object({
+      alarmFraction: z.number().positive().max(1).optional(),
+      basis: z.enum(['pi95', 'pi90', 'mean']).optional(),
+      setpoint: z.array(z.number()).optional(),
+    })
+    .optional(),
 })
 
 const num = z.number().nullable()
