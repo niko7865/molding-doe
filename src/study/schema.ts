@@ -330,7 +330,7 @@ export const waterLineSchema = z.object({
   circuit: z.string(),
   portIn: z.string(),
   portOut: z.string(),
-  /** Flow rate (e.g. L/min or gpm, stored as entered label-agnostic number). */
+  /** Flow rate, L/min (shown in US gpm when the study uses imperial units). */
   flowRate: z.number().nonnegative().optional(),
   /** Supply temperature, °C. */
   supplyTemp: z.number().optional(),

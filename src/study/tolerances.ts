@@ -1,6 +1,6 @@
 import { maxPressure, pressRatio } from '../guide/info'
 import { coolingTime, gateSeal, packHold, processWindow, screwRecovery, viscosityCurve } from '../guide/studies'
-import { fromCoded } from '../stats'
+import { fromCoded, tQuantile } from '../stats'
 import { analyzeSeries, designRegion, seriesData, seriesList, type Series, type SeriesAnalysis } from './analysis'
 import type { Factor, Response, Study } from './schema'
 import { toDisplay, unitLabel } from './units'
@@ -69,8 +69,15 @@ export function moldingConstraintsFor(study: Study, factor: Factor): FactorConst
       const gs = g?.gateSeal
       if (gs && !gs.skipped) {
         const res = gateSeal(gs, study.cavities)
-        const minHold = res.suggested ?? packHold(gs).holdTime
-        tightenMin(c, minHold, 'Gate seal study')
+        if (res.suggested !== null) {
+          tightenMin(c, res.suggested, 'Gate seal study')
+        } else if (gs.gate !== 'valve') {
+          // The weight never levelled off, so there is no seal time to hold past. With pack and hold separated,
+          // the press's hold time is the hold stage, and the pack and hold step gives its shortest value — unless
+          // the shortest time tested still held the weight, in which case the real minimum is lower and unknown.
+          const ph = packHold(gs)
+          if (ph.holdTime !== null && !ph.timeUnbracketed) tightenMin(c, ph.holdTime, 'Pack and hold step (hold stage)')
+        }
       }
       break
     }
@@ -143,7 +150,18 @@ export interface ProcessTolerancesResult {
   setpointOk: boolean
   failingAtSetpoint: string[]
   constraintWarnings: string[]
-  specResponses: { response: Response; series: Series; analysis: SeriesAnalysis; specLow?: number; specHigh?: number }[]
+  specResponses: {
+    response: Response
+    series: Series
+    analysis: SeriesAnalysis
+    specLow?: number
+    specHigh?: number
+    /**
+     * What the sweep checks against spec. On a multi-cavity mold with a per-cavity response this is every
+     * cavity's own fit, so one cavity drifting out of spec stops the tolerance even when the mean is still in.
+     */
+    checks: { label: string; analysis: SeriesAnalysis }[]
+  }[]
   factors: FactorTolerance[]
 }
 
@@ -156,6 +174,28 @@ export function primarySeriesFor(study: Study, resp: Response): Series | undefin
   const all = seriesList(study)
   const key = resp.perCavity && study.cavities > 1 ? `${resp.id}:mean` : `${resp.id}:value`
   return all.find((s) => s.key === key)
+}
+
+/**
+ * Fits to check against spec for one response: each cavity's own series on a multi-cavity mold with a
+ * per-cavity response (falling back to the mean for any cavity that can't be fitted yet), else the primary series.
+ */
+function cavityChecks(study: Study, response: Response, primary: SeriesAnalysis): { label: string; analysis: SeriesAnalysis }[] {
+  if (!response.perCavity || study.cavities <= 1) return [{ label: response.name, analysis: primary }]
+  const all = seriesList(study)
+  const checks: { label: string; analysis: SeriesAnalysis }[] = []
+  let fellBack = false
+  for (let c = 0; c < study.cavities; c++) {
+    const series = all.find((s) => s.key === `${response.id}:c${c + 1}`)
+    try {
+      if (!series) throw new Error('missing cavity series')
+      checks.push({ label: `${response.name}, cavity ${c + 1}`, analysis: analyzeSeries(study, series) })
+    } catch {
+      fellBack = true
+    }
+  }
+  if (fellBack || checks.length === 0) checks.push({ label: `${response.name}, cavity mean`, analysis: primary })
+  return checks
 }
 
 function evaluateBound(
@@ -202,7 +242,7 @@ export function computeProcessTolerances(
       const analysis = analyzeSeries(study, series)
       const specLow = response.specLow !== undefined ? toDisplay(response.specLow, response.quantity, study.units) : undefined
       const specHigh = response.specHigh !== undefined ? toDisplay(response.specHigh, response.quantity, study.units) : undefined
-      specResponses.push({ response, series, analysis, specLow, specHigh })
+      specResponses.push({ response, series, analysis, specLow, specHigh, checks: cavityChecks(study, response, analysis) })
     } catch {
       // Skip responses that don't have enough finished runs to fit yet.
     }
@@ -211,8 +251,8 @@ export function computeProcessTolerances(
   const checkPoint = (pt: number[]): { ok: boolean; failing: string[] } => {
     const failing: string[] = []
     for (const item of specResponses) {
-      if (!evaluateBound(item.analysis, pt, basis, item.specLow, item.specHigh).ok) {
-        failing.push(item.response.name)
+      for (const check of item.checks) {
+        if (!evaluateBound(check.analysis, pt, basis, item.specLow, item.specHigh).ok) failing.push(check.label)
       }
     }
     return { ok: failing.length === 0, failing }
@@ -377,10 +417,21 @@ export interface MonitoringLimit {
   slope: number
   intercept: number
   rSquared: number
+  /**
+   * Limits on the monitored output where the 95% prediction interval for a single part stays inside spec,
+   * so a part made at the limit is still expected in spec (not just the average part).
+   */
   limitLow: number | null
   limitHigh: number | null
+  /** Where the fitted line itself crosses the spec limits (about half the parts out of spec at these values). */
+  meanLimitLow: number | null
+  meanLimitHigh: number | null
+  /** True when the prediction interval is wider than the spec everywhere, so no monitoring window exists. */
+  noMargin: boolean
   unit: string
 }
+
+export const MONITORING_CONFIDENCE = 0.95
 
 /**
  * Fits each spec'd continuous part response (Y) against a monitored press output (X) using
@@ -454,6 +505,10 @@ export function computeMonitoringLimits(study: Study, monitoredId: string): Moni
       }
     }
 
+    const specLowD = part.specLow !== undefined ? toDisplay(part.specLow, part.quantity, study.units) : undefined
+    const specHighD = part.specHigh !== undefined ? toDisplay(part.specHigh, part.quantity, study.units) : undefined
+    const pi = predictionLimits({ n, xMean, sxx, slope, intercept, sse, xs, specLow: specLowD, specHigh: specHighD, meanLow: limitLow, meanHigh: limitHigh })
+
     out.push({
       partResponse: part,
       monitoredResponse: monResp,
@@ -461,10 +516,64 @@ export function computeMonitoringLimits(study: Study, monitoredId: string): Moni
       slope,
       intercept,
       rSquared,
-      limitLow,
-      limitHigh,
+      limitLow: pi.low,
+      limitHigh: pi.high,
+      meanLimitLow: limitLow,
+      meanLimitHigh: limitHigh,
+      noMargin: pi.noMargin,
       unit: monUnit,
     })
   }
   return out
+}
+
+/**
+ * Narrows the line's spec crossings to where the prediction interval for one part,
+ * fit ± t · s · √(1 + 1/n + (x − x̄)² / Sxx), stays inside spec. The interval only gets wider away from x̄,
+ * so the window is found by bisection between an in-spec point and each line crossing.
+ */
+function predictionLimits(p: {
+  n: number
+  xMean: number
+  sxx: number
+  slope: number
+  intercept: number
+  sse: number
+  xs: number[]
+  specLow?: number
+  specHigh?: number
+  meanLow: number | null
+  meanHigh: number | null
+}): { low: number | null; high: number | null; noMargin: boolean } {
+  if (p.meanLow === null && p.meanHigh === null) return { low: null, high: null, noMargin: false }
+  const df = p.n - 2
+  const s = df > 0 ? Math.sqrt(p.sse / df) : 0
+  const tq = df > 0 ? tQuantile(1 - (1 - MONITORING_CONFIDENCE) / 2, df) : 0
+  const ok = (x: number) => {
+    const fit = p.intercept + p.slope * x
+    const half = tq * s * Math.sqrt(1 + 1 / p.n + (x - p.xMean) ** 2 / p.sxx)
+    return (p.specLow === undefined || fit - half >= p.specLow - 1e-12) && (p.specHigh === undefined || fit + half <= p.specHigh + 1e-12)
+  }
+  // Start from a point inside the window: the middle of the line's crossings, else the data's mean or ends.
+  const candidates = [
+    p.meanLow !== null && p.meanHigh !== null ? (p.meanLow + p.meanHigh) / 2 : null,
+    p.xMean,
+    Math.min(...p.xs),
+    Math.max(...p.xs),
+  ].filter((v): v is number => v !== null && Number.isFinite(v))
+  const start = candidates.find(ok)
+  if (start === undefined) return { low: null, high: null, noMargin: true }
+  const edge = (target: number | null): number | null => {
+    if (target === null) return null
+    let inside = start
+    let outside = target
+    if (ok(outside)) return outside
+    for (let i = 0; i < 60; i++) {
+      const mid = (inside + outside) / 2
+      if (ok(mid)) inside = mid
+      else outside = mid
+    }
+    return inside
+  }
+  return { low: edge(p.meanLow), high: edge(p.meanHigh), noMargin: false }
 }

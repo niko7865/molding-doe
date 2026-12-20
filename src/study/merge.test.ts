@@ -302,3 +302,79 @@ describe('mergeStudies', () => {
     expect(resolved.runs[0].results.weight).toEqual([11, 22.5])
   })
 })
+
+describe('merging study-level records filled in at the press', () => {
+  it('fills spec limits and baselines only their copy has, and reports differing ones', () => {
+    const mine = makeTestStudy()
+    const theirs: Study = {
+      ...mine,
+      responses: mine.responses.map((r) => (r.id === 'weight' ? { ...r, specLow: 11.5, specHigh: 12.5, monitored: false } : r)),
+      baseline: { weight: [12, 12.1, 11.9] },
+    }
+    const first = mergeStudies(mine, theirs)
+    expect(first.conflicts).toEqual([])
+    expect(first.merged.responses.find((r) => r.id === 'weight')).toMatchObject({ specLow: 11.5, specHigh: 12.5, monitored: false })
+    expect(first.merged.baseline).toEqual({ weight: [12, 12.1, 11.9] })
+
+    const differing: Study = {
+      ...theirs,
+      responses: theirs.responses.map((r) => (r.id === 'weight' ? { ...r, specHigh: 12.6 } : r)),
+      baseline: { weight: [12, 12.2] },
+    }
+    const second = mergeStudies(first.merged, differing)
+    expect(second.conflicts.map((c) => c.field).sort()).toEqual(['baseline', 'spec'])
+    let resolved = second.merged
+    for (const c of second.conflicts) resolved = resolveConflict(resolved, c, 'theirs')
+    expect(resolved.responses.find((r) => r.id === 'weight')!.specHigh).toBe(12.6)
+    expect(resolved.baseline!.weight).toEqual([12, 12.2])
+  })
+
+  it('takes checklist ticks, temperatures and water-line flows made at the press', () => {
+    const base = makeTestStudy()
+    const mine: Study = {
+      ...base,
+      qualification: {
+        checklist: [
+          { id: 'c1', label: 'Material dried', done: false },
+          { id: 'c2', label: 'Water lines documented', done: true, date: '2026-12-19', initials: 'NM' },
+        ],
+        waterLines: [{ id: 'w1', half: 'moving', circuit: 'M1', portIn: 'A1', portOut: 'A2' }],
+        tempPoints: [{ id: 't1', half: 'moving', location: 'Cavity 1', measured: null }],
+      },
+    }
+    const theirs: Study = {
+      ...base,
+      qualification: {
+        checklist: [
+          { id: 'c1', label: 'Material dried', done: true, date: '2026-12-20', initials: 'JS' },
+          { id: 'c2', label: 'Water lines documented', done: true, date: '2026-12-20', initials: 'JS' },
+          { id: 'c3', label: 'Added at the press', done: false },
+        ],
+        waterLines: [{ id: 'w1', half: 'moving', circuit: 'M1', portIn: 'A1', portOut: 'A2', flowRate: 6.5, supplyTemp: 60 }],
+        tempPoints: [{ id: 't1', half: 'moving', location: 'Cavity 1', measured: 61 }],
+        tempSetpoint: 60,
+      },
+    }
+    const { merged, conflicts } = mergeStudies(mine, theirs)
+    const q = merged.qualification!
+    expect(q.checklist!.find((c) => c.id === 'c1')).toMatchObject({ done: true, initials: 'JS' })
+    expect(q.checklist!.map((c) => c.id)).toEqual(['c1', 'c2', 'c3'])
+    expect(q.waterLines![0]).toMatchObject({ flowRate: 6.5, supplyTemp: 60 })
+    expect(q.tempPoints![0].measured).toBe(61)
+    expect(q.tempSetpoint).toBe(60)
+    // Both copies ticked c2 with different dates and initials: mine stays until the user picks.
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0]).toMatchObject({ field: 'qualification', part: 'checklist', id: 'c2' })
+    const resolved = resolveConflict(merged, conflicts[0], 'theirs')
+    expect(resolved.qualification!.checklist!.find((c) => c.id === 'c2')!.initials).toBe('JS')
+  })
+
+  it('keeps process tolerance preferences when merging confirmation runs', () => {
+    const base = makeTestStudy()
+    const mine: Study = { ...base, analysis: { series: {}, tolerances: { alarmFraction: 0.4 } } }
+    const theirs: Study = { ...base, analysis: { series: {}, confirmation: { runs: 1, values: { 'weight:mean': [12] } } } }
+    const { merged } = mergeStudies(mine, theirs)
+    expect(merged.analysis!.confirmation!.values['weight:mean']).toEqual([12])
+    expect(merged.analysis!.tolerances).toEqual({ alarmFraction: 0.4 })
+  })
+})

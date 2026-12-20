@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { demoStudy } from './demo'
-import { evaluateTempMap, finalProcessSheet, qualificationFlow } from './qualification'
+import { evaluateTempMap, finalProcessSheet, flowFromDisplay, flowToDisplay, flowUnit, qualificationFlow } from './qualification'
 import { createStudy, type Study } from './schema'
 
 describe('mold qualification', () => {
@@ -42,5 +42,15 @@ describe('mold qualification', () => {
     const tempMap = evaluateTempMap(demo)
     expect(tempMap.rows).toHaveLength(6)
     expect(tempMap.flaggedCount).toBe(0)
+  })
+})
+
+describe('water flow units', () => {
+  it('stores L/min and shows US gpm for imperial studies', () => {
+    expect(flowUnit('metric')).toBe('L/min')
+    expect(flowUnit('imperial')).toBe('gpm')
+    expect(flowToDisplay(3.785411784, 'imperial')).toBeCloseTo(1, 12)
+    expect(flowFromDisplay(1, 'imperial')).toBeCloseTo(3.785411784, 12)
+    expect(flowToDisplay(6.5, 'metric')).toBe(6.5)
   })
 })

@@ -435,6 +435,16 @@ describe('screw recovery', () => {
     expect(res.tightCooling).toBe(true)
   })
 
+  it('judges the cooling margin on the slowest shot, not the mean', () => {
+    const rows = [{ backPressure: 50, times: [7.6, 7.7, 8.4] }] // mean 7.9, slowest 8.4
+    const res = screwRecovery({ rpm: 100, rows }, { coolingTime: 9.0 })
+    expect(res.meanRecovery).toBeCloseTo(7.9, 8)
+    expect(res.slowestRecovery).toBe(8.4)
+    // The mean would leave 1.1 s; the slowest shot leaves only 0.6 s.
+    expect(res.coolingMargin).toBeCloseTo(0.6, 8)
+    expect(res.tightCooling).toBe(true)
+  })
+
   it('returns null suggestedBackPressure when no step settles under maxRange', () => {
     const res = screwRecovery({
       rpm: 80,

@@ -1152,7 +1152,7 @@ function ScrewRecoveryResultView({ study }: { study: Study }) {
       {r.points.length >= 2 && (
         <Suggestion tone={r.suggestedBackPressure !== null ? 'info' : 'warn'}>
           {r.suggestedBackPressure !== null
-            ? `Lowest back pressure with recovery-time range under ${fmt(r.maxRange)} s: ${pressureText(r.suggestedBackPressure, study)}${opts.ratio !== 1 ? ` (${pressureText(r.suggestedBackPressure * opts.ratio, study)} plastic)` : ''}. Mean recovery time: ${r.meanRecovery !== null ? `${fmt(r.meanRecovery)} s` : '–'}.`
+            ? `Lowest back pressure with recovery-time range under ${fmt(r.maxRange)} s: ${pressureText(r.suggestedBackPressure, study)}${opts.ratio !== 1 ? ` (${pressureText(r.suggestedBackPressure * opts.ratio, study)} plastic)` : ''}. Recovery time: mean ${r.meanRecovery !== null ? `${fmt(r.meanRecovery)} s` : '–'}, slowest ${r.slowestRecovery !== null ? `${fmt(r.slowestRecovery)} s` : '–'}.`
             : `No tested back pressure achieved a recovery-time range under ${fmt(r.maxRange)} s. Step back pressure higher in ~${pressureText(fromDisplay(100, 'pressure', 'imperial') / opts.ratio, study)} increments.`}
         </Suggestion>
       )}
@@ -1169,8 +1169,8 @@ function ScrewRecoveryResultView({ study }: { study: Study }) {
       {r.coolingMargin !== null && (
         <Suggestion tone={r.tightCooling ? 'warn' : 'info'}>
           {r.tightCooling
-            ? `Recovery leaves only ${fmt(r.coolingMargin)} s before cooling ends (${fmt(opts.coolingTime!)} s). Raise screw speed (within surface-speed limit) or extend cooling so recovery finishes at least 1 s early.`
-            : `Recovery finishes ${fmt(r.coolingMargin)} s before cooling ends (${fmt(opts.coolingTime!)} s).`}
+            ? `The slowest recovery leaves only ${fmt(r.coolingMargin)} s before cooling ends (${fmt(opts.coolingTime!)} s). Raise screw speed (within surface-speed limit) or extend cooling so recovery finishes at least 1 s early.`
+            : `The slowest recovery finishes ${fmt(r.coolingMargin)} s before cooling ends (${fmt(opts.coolingTime!)} s).`}
         </Suggestion>
       )}
     </>

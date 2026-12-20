@@ -1171,8 +1171,9 @@ function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
                       <th>Part response</th>
                       <th className="num">n</th>
                       <th className="num">R²</th>
-                      <th className="num">Implied limit low</th>
-                      <th className="num">Implied limit high</th>
+                      <th className="num">Limit low</th>
+                      <th className="num">Limit high</th>
+                      <th className="num">Line crosses spec</th>
                       <th>Strength</th>
                     </tr>
                   </thead>
@@ -1182,13 +1183,19 @@ function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
                         <td>{m.partResponse.name}</td>
                         <td className="num">{m.n}</td>
                         <td className="num">{(m.rSquared * 100).toFixed(0)}%</td>
-                        <td className="num">{m.limitLow !== null ? `${fmt(m.limitLow)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
-                        <td className="num">{m.limitHigh !== null ? `${fmt(m.limitHigh)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
+                        <td className="num">{m.noMargin ? 'No margin' : m.limitLow !== null ? `${fmt(m.limitLow)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
+                        <td className="num">{m.noMargin ? 'No margin' : m.limitHigh !== null ? `${fmt(m.limitHigh)}${m.unit ? ` ${m.unit}` : ''}` : '–'}</td>
+                        <td className="num muted">
+                          {m.meanLimitLow !== null ? fmt(m.meanLimitLow) : '–'} to {m.meanLimitHigh !== null ? fmt(m.meanLimitHigh) : '–'}
+                        </td>
                         <td>{m.rSquared >= 0.7 ? 'Strong' : m.rSquared >= 0.5 ? 'Moderate' : 'Weak (use with caution)'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                <p className="muted small">
+                  Limits keep the 95% prediction interval for a single part inside spec. Where the fitted line crosses spec, about half the parts would already be out. &quot;No margin&quot; means the scatter around the line is wider than the spec.
+                </p>
               </div>
             )}
           </>

@@ -613,10 +613,12 @@ export interface ScrewRecoveryResult {
   suggestedBackPressure: number | null
   /** Mean recovery time at the suggested back pressure (or at the highest tested step if none passed). */
   meanRecovery: number | null
+  /** Slowest recovery time at that same step: the shot that has to finish before cooling ends. */
+  slowestRecovery: number | null
   /** Calculated screw surface speed, mm/s (null when screw diameter or rpm is missing). */
   surfaceSpeed: number | null
   surfaceSpeedOver: boolean
-  /** Cooling time minus mean recovery time, s (null when cooling time or mean recovery is missing). */
+  /** Cooling time minus the slowest recovery time, s (null when cooling time or recovery times are missing). */
   coolingMargin: number | null
   /** True when recovery leaves less than 1 s before the end of cooling. */
   tightCooling: boolean
@@ -653,10 +655,12 @@ export function screwRecovery(
 
   const passing = points.find((p) => p.ok)
   const suggestedBackPressure = passing ? passing.backPressure : null
-  const meanRecovery = passing ? passing.mean : points.length ? points.at(-1)!.mean : null
+  const basis = passing ?? points.at(-1) ?? null
+  const meanRecovery = basis ? basis.mean : null
+  const slowestRecovery = basis ? basis.max : null
   const surfaceSpeed = screwSurfaceSpeed(opts.screwDiameter, sr.rpm)
   const surfaceSpeedOver = surfaceSpeed !== null && opts.maxSurfaceSpeed !== undefined && surfaceSpeed > opts.maxSurfaceSpeed + 1e-6
-  const coolingMargin = opts.coolingTime !== undefined && meanRecovery !== null ? opts.coolingTime - meanRecovery : null
+  const coolingMargin = opts.coolingTime !== undefined && slowestRecovery !== null ? opts.coolingTime - slowestRecovery : null
   const tightCooling = coolingMargin !== null && coolingMargin < 1 - 1e-6
 
   return {
@@ -664,6 +668,7 @@ export function screwRecovery(
     maxRange,
     suggestedBackPressure,
     meanRecovery,
+    slowestRecovery,
     surfaceSpeed,
     surfaceSpeedOver,
     coolingMargin,

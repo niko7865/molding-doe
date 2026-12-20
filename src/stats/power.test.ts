@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { tCdf } from './distributions'
-import { baselineCapability, factorialPower, noncentralTCdf, requiredRuns } from './power'
+import { baselineCapability, designModelTerms, designPower, factorialPower, noncentralTCdf, requiredReplicates, requiredRuns } from './power'
 
 describe('noncentralTCdf', () => {
   it('matches central Student t CDF when ncp = 0', () => {
@@ -77,5 +77,41 @@ describe('baselineCapability', () => {
     expect(noSpec.ppk).toBeNull()
     expect(noSpec.cp).toBeNull()
     expect(noSpec.cpk).toBeNull()
+  })
+})
+
+describe('designPower (power of a real design)', () => {
+  const corners = (k: number): number[][] =>
+    Array.from({ length: 2 ** k }, (_, i) => Array.from({ length: k }, (_, j) => ((i >> j) & 1 ? 1 : -1)))
+
+  it('reduces to Johnson Table 9.2 for one factor at two levels', () => {
+    const oneFactor = Array.from({ length: 24 }, (_, i) => [i % 2 ? 1 : -1])
+    expect(designPower(oneFactor, 2, 1.0, 0.05)).toBeCloseTo(factorialPower(48 / 2, 1.0, 0.05), 12)
+    // Table 9.2 steps by 4 runs (48); one replicate here is 2 runs, so it lands on the step-2 answer.
+    expect(requiredReplicates([[-1], [1]], 1, 2, 1.0, 0.9, 0.05)! * 2).toBe(requiredRuns(1.0, 0.9, 0.05, 2))
+  })
+
+  it('charges the model terms against the error degrees of freedom', () => {
+    const plan = [...corners(3), ...corners(3)]
+    // Main effects + 2FI = 7 terms leaves 9 error DF; the two-term table assumption leaves 14.
+    expect(designPower(plan, 7, 1.5, 0.05)).toBeLessThan(factorialPower(16, 1.5, 0.05, 2))
+  })
+
+  it('counts center points toward error DF but not toward the effect', () => {
+    const plan = corners(3)
+    const withCenters = [...plan, [0, 0, 0], [0, 0, 0], [0, 0, 0]]
+    // An unreplicated 2^3 with all two-factor interactions has 1 error DF; centers add DF, not effect runs.
+    expect(designPower(withCenters, 7, 2, 0.1)).toBeGreaterThan(designPower(plan, 7, 2, 0.1))
+    expect(designPower(withCenters, 7, 2, 0.1)).toBeLessThan(factorialPower(11, 2, 0.1, 7))
+  })
+
+  it('needs more replicates than the two-term table suggests for an RSM model', () => {
+    const ccdFace = [...corners(2), [-1, 0], [1, 0], [0, -1], [0, 1], [0, 0], [0, 0]]
+    const reps = requiredReplicates(ccdFace, 1, designModelTerms('central-composite', 2), 1.0, 0.8, 0.05)!
+    // Effect runs per replicate = 6 (corners + 2 axial), so the table's 36 effect runs need at least 6 replicates.
+    expect(reps).toBeGreaterThanOrEqual(6)
+    expect(designModelTerms('plackett-burman', 5)).toBe(6)
+    expect(designModelTerms('full-factorial', 3)).toBe(7)
+    expect(designModelTerms('box-behnken', 3)).toBe(10)
   })
 })

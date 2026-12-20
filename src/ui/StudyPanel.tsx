@@ -2,12 +2,14 @@ import { useRef, useState, type ReactNode } from 'react'
 import type { SectionId } from '../app/sections'
 import { syncResults } from '../study/design'
 import { FILE_EXTENSION } from '../study/file'
-import type { Conflict } from '../study/merge'
+import type { Conflict, QualificationSettingKey } from '../study/merge'
 import { checkPressSizing } from '../study/presets'
+import { flowToDisplay, flowUnit } from '../study/qualification'
 import { doeEnabled, type MachineLimit, type Study } from '../study/schema'
 import { SETTINGS } from '../study/settings'
-import { toDisplay, unitLabel, type Quantity } from '../study/units'
+import { deltaToDisplay, toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
+import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { MaterialCard } from './MaterialCard'
@@ -154,6 +156,25 @@ function conflictLabel(c: Conflict, study: Study): string {
     const suffix = stat === 'mean' ? ' (cavity mean)' : stat === 'sd' ? ' (cavity SD)' : stat?.startsWith('c') ? ` (cavity ${stat.slice(1)})` : ''
     return `Confirmation run ${c.runIndex + 1}, ${resp}${suffix}`
   }
+  if (c.field === 'spec') {
+    const response = study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId
+    return `${response} — ${c.key === 'specLow' ? 'spec low' : c.key === 'specHigh' ? 'spec high' : 'target'}`
+  }
+  if (c.field === 'baseline') {
+    return `${study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId} — baseline shots`
+  }
+  if (c.field === 'qualification') {
+    switch (c.part) {
+      case 'checklist':
+        return `Qualification checklist — ${c.mine.label}`
+      case 'waterLine':
+        return `Water line ${c.mine.circuit || c.id}`
+      case 'tempPoint':
+        return `Mold temperature — ${c.mine.location || c.id}`
+      case 'setting':
+        return `Qualification — ${QUALIFICATION_SETTING_LABEL[c.id]}`
+    }
+  }
   const run = `Run ${c.runOrder}`
   if (c.field === 'result') {
     const response = study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId
@@ -246,7 +267,50 @@ function guideSeriesPreview(rows: unknown[]): string {
   return first.fill !== null && first.fill !== undefined ? `${count} (${first.fill}% fill…)` : count
 }
 
+const QUALIFICATION_SETTING_LABEL: Record<QualificationSettingKey, string> = {
+  waterDiagram: 'water-line diagram',
+  tempSetpoint: 'mold temperature target',
+  tempSpread: 'allowed temperature spread',
+  signOff: 'sign-off',
+}
+
 function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): string {
+  if (c.field === 'spec') {
+    const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
+    return formatValue(c[side], q, study)
+  }
+  if (c.field === 'baseline') {
+    const vals = c[side]
+    const mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length)
+    const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
+    return `${vals.length} shots, mean ${formatValue(mean, q, study)}`
+  }
+  if (c.field === 'qualification') {
+    switch (c.part) {
+      case 'checklist': {
+        const it = c[side]
+        return it.done ? `done${it.date ? ` ${it.date}` : ''}${it.initials ? ` (${it.initials})` : ''}` : 'not done'
+      }
+      case 'waterLine': {
+        const w = c[side]
+        const flow = w.flowRate !== undefined ? `${fmt(flowToDisplay(w.flowRate, study.units))} ${flowUnit(study.units)}` : 'no flow'
+        return `${w.portIn || '?'} → ${w.portOut || '?'}, ${flow}${w.supplyTemp !== undefined ? `, ${formatValue(w.supplyTemp, 'temperature', study)}` : ''}`
+      }
+      case 'tempPoint': {
+        const p = c[side]
+        return p.measured !== null ? formatValue(p.measured, 'temperature', study) : '(blank)'
+      }
+      case 'setting': {
+        const v = c[side]
+        if (v === undefined) return '(blank)'
+        if (c.id === 'tempSetpoint') return formatValue(v as number, 'temperature', study)
+        if (c.id === 'tempSpread') return `± ${fmt(deltaToDisplay(v as number, 'temperature', study.units))} ${unitLabel('temperature', study.units)}`
+        if (c.id === 'waterDiagram') return 'image'
+        const so = v as { approvedBy?: string; date?: string }
+        return [so.approvedBy, so.date].filter(Boolean).join(', ') || '(empty)'
+      }
+    }
+  }
   if (c.field === 'guide') {
     const entry = c[side]
     switch (c.part) {

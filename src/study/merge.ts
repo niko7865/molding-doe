@@ -1,5 +1,5 @@
 import type { GuideKey } from '../guide/studies'
-import type { CustomSetting, Guide, Run, Study } from './schema'
+import type { CustomSetting, Guide, MoldTempPoint, Qualification, QualificationChecklistItem, Run, Study, WaterLine } from './schema'
 import { GUIDE_ORDER } from './settings'
 import { meansFromShotGrid, setShotValues } from './shots'
 
@@ -13,6 +13,12 @@ export type Conflict =
   | { runId: string; runOrder: number; field: 'result'; responseId: string; cavity: number; mine: number; theirs: number }
   | { runId: string; runOrder: number; field: 'shotValue'; responseId: string; shot: number; cavity: number; mine: number; theirs: number }
   | { runId: string; runOrder: number; field: 'status'; mine: Run['status']; theirs: Run['status']; theirsAbortReason?: string }
+  | { field: 'spec'; responseId: string; key: SpecKey; mine: number; theirs: number }
+  | { field: 'baseline'; responseId: string; mine: number[]; theirs: number[] }
+  | { field: 'qualification'; part: 'checklist'; id: string; mine: QualificationChecklistItem; theirs: QualificationChecklistItem }
+  | { field: 'qualification'; part: 'waterLine'; id: string; mine: WaterLine; theirs: WaterLine }
+  | { field: 'qualification'; part: 'tempPoint'; id: string; mine: MoldTempPoint; theirs: MoldTempPoint }
+  | { field: 'qualification'; part: 'setting'; id: QualificationSettingKey; mine: Qualification[QualificationSettingKey]; theirs: Qualification[QualificationSettingKey] }
   | { runId: string; runOrder: number; field: 'notes'; mine: string; theirs: string }
   | { field: 'guide'; studyKey: GuideKey; part: GuideConflictPart; settingKey?: string; mine: NonNullable<Guide[GuideKey]>; theirs: NonNullable<Guide[GuideKey]> }
   | { field: 'confirmation'; seriesKey: string; runIndex: number; mine: number; theirs: number }
@@ -26,6 +32,111 @@ export interface MergeResult {
 }
 
 export class MergeError extends Error {}
+
+export type SpecKey = 'specLow' | 'specHigh' | 'target'
+const SPEC_KEYS: SpecKey[] = ['specLow', 'specHigh', 'target']
+
+export type QualificationSettingKey = 'waterDiagram' | 'tempSetpoint' | 'tempSpread' | 'signOff'
+const QUALIFICATION_SETTING_KEYS: QualificationSettingKey[] = ['waterDiagram', 'tempSetpoint', 'tempSpread', 'signOff']
+
+/** Deep equality for plain JSON data, ignoring key order and keys set to undefined. */
+function sameJson(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(norm)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+              .map(([k, x]) => [k, norm(x)]),
+          )
+        : v
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b))
+}
+
+/**
+ * Merges list items by id: items only in theirs are added, items in both that differ go through `pick`,
+ * which returns the merged item (or null to keep mine and record a conflict).
+ */
+function mergeById<T extends { id: string }>(
+  mine: T[] | undefined,
+  theirs: T[] | undefined,
+  pick: (m: T, t: T) => T | null,
+  onConflict: (m: T, t: T) => void,
+  counter: { filled: number },
+): T[] | undefined {
+  if (!theirs?.length) return mine
+  const out = [...(mine ?? [])]
+  for (const t of theirs) {
+    const i = out.findIndex((m) => m.id === t.id)
+    if (i < 0) {
+      out.push(t)
+      counter.filled++
+      continue
+    }
+    const m = out[i]
+    if (sameJson(m, t)) continue
+    const merged = pick(m, t)
+    if (merged) {
+      out[i] = merged
+      counter.filled++
+    } else onConflict(m, t)
+  }
+  return out
+}
+
+/**
+ * Qualification records are often filled in at the press: checklist items ticked there, temperatures
+ * measured there. Takes what only their copy has; anything both copies hold differently is a conflict.
+ */
+function mergeQualification(mine: Qualification | undefined, theirs: Qualification | undefined, conflicts: Conflict[], counter: { filled: number }): Qualification | undefined {
+  if (!theirs) return mine
+  if (!mine) {
+    counter.filled++
+    return theirs
+  }
+  const checklist = mergeById(
+    mine.checklist,
+    theirs.checklist,
+    // Ticked on their side only: take their tick with its date and initials.
+    (m, t) => (!m.done && t.done && !m.date && !m.initials ? t : null),
+    (m, t) => conflicts.push({ field: 'qualification', part: 'checklist', id: m.id, mine: m, theirs: t }),
+    counter,
+  )
+  const waterLines = mergeById(
+    mine.waterLines,
+    theirs.waterLines,
+    (m, t) => {
+      // Same circuit with a measurement only their copy has: fill it in. Anything held differently is a conflict.
+      const sameCircuit = m.half === t.half && m.circuit === t.circuit && m.portIn === t.portIn && m.portOut === t.portOut
+      const fits = (a: number | undefined, b: number | undefined) => a === undefined || b === undefined || sameNum(a, b)
+      if (!sameCircuit || !fits(m.flowRate, t.flowRate) || !fits(m.supplyTemp, t.supplyTemp)) return null
+      return { ...m, flowRate: m.flowRate ?? t.flowRate, supplyTemp: m.supplyTemp ?? t.supplyTemp }
+    },
+    (m, t) => conflicts.push({ field: 'qualification', part: 'waterLine', id: m.id, mine: m, theirs: t }),
+    counter,
+  )
+  const tempPoints = mergeById(
+    mine.tempPoints,
+    theirs.tempPoints,
+    (m, t) => (m.measured === null && m.half === t.half && m.location === t.location ? t : null),
+    (m, t) => conflicts.push({ field: 'qualification', part: 'tempPoint', id: m.id, mine: m, theirs: t }),
+    counter,
+  )
+  const next: Qualification = { ...mine, checklist, waterLines, tempPoints }
+  for (const key of QUALIFICATION_SETTING_KEYS) {
+    const t = theirs[key]
+    if (t === undefined || sameJson(mine[key], t)) continue
+    if (mine[key] === undefined) {
+      ;(next as Record<string, unknown>)[key] = t
+      counter.filled++
+    } else {
+      conflicts.push({ field: 'qualification', part: 'setting', id: key, mine: mine[key], theirs: t } as Conflict)
+    }
+  }
+  return next
+}
 
 const GUIDE_OPTION_KEYS = ['threshold', 'xAxis', 'method', 'smooth', 'gate', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature', 'rpm', 'maxRange'] as const
 
@@ -352,6 +463,7 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
     }
     if (confChanged) {
       analysis = {
+        ...mine.analysis,
         series: mine.analysis?.series ?? theirs.analysis?.series ?? {},
         optimum: mine.analysis?.optimum ?? theirs.analysis?.optimum,
         confirmation: { runs: Math.max(1, maxRuns), values: nextValues },
@@ -359,7 +471,55 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
     }
   }
 
-  return { merged: { ...mine, runs, guide, analysis }, conflicts, filled }
+  // Response spec limits and baselines: fill what only their copy has; differing values are conflicts.
+  const counter = { filled }
+  const responses = mine.responses.map((r) => {
+    const t = theirs.responses.find((x) => x.id === r.id)
+    if (!t) return r
+    const next = { ...r }
+    for (const key of SPEC_KEYS) {
+      const tv = t[key]
+      if (tv === undefined) continue
+      const mv = r[key]
+      if (mv === undefined) {
+        next[key] = tv
+        counter.filled++
+      } else if (!sameNum(mv, tv)) {
+        conflicts.push({ field: 'spec', responseId: r.id, key, mine: mv, theirs: tv })
+      }
+    }
+    if (r.monitored === undefined && t.monitored !== undefined) {
+      next.monitored = t.monitored
+      counter.filled++
+    }
+    return next
+  })
+  let baseline = mine.baseline
+  for (const [responseId, theirValues] of Object.entries(theirs.baseline ?? {})) {
+    if (!theirValues.length) continue
+    const myValues = mine.baseline?.[responseId]
+    if (!myValues?.length) {
+      baseline = { ...(baseline ?? {}), [responseId]: theirValues }
+      counter.filled++
+    } else if (!sameJson(myValues, theirValues)) {
+      conflicts.push({ field: 'baseline', responseId, mine: myValues, theirs: theirValues })
+    }
+  }
+  const qualification = mergeQualification(mine.qualification, theirs.qualification, conflicts, counter)
+
+  return {
+    merged: {
+      ...mine,
+      runs,
+      guide,
+      analysis,
+      responses,
+      ...(baseline ? { baseline } : {}),
+      ...(qualification ? { qualification } : {}),
+    },
+    conflicts,
+    filled: counter.filled,
+  }
 }
 
 /** Applies the user's choice for one conflict. */
@@ -401,6 +561,26 @@ export function resolveConflict(study: Study, conflict: Conflict, pick: 'mine' |
         break
     }
     return { ...study, guide: { ...study.guide, [conflict.studyKey]: current as NonNullable<Guide[GuideKey]> } }
+  }
+  if (conflict.field === 'spec') {
+    return { ...study, responses: study.responses.map((r) => (r.id === conflict.responseId ? { ...r, [conflict.key]: conflict.theirs } : r)) }
+  }
+  if (conflict.field === 'baseline') {
+    return { ...study, baseline: { ...(study.baseline ?? {}), [conflict.responseId]: conflict.theirs } }
+  }
+  if (conflict.field === 'qualification') {
+    const q = study.qualification ?? {}
+    const replace = <T extends { id: string }>(list: T[] | undefined, item: T): T[] => (list ?? []).map((x) => (x.id === item.id ? item : x))
+    switch (conflict.part) {
+      case 'checklist':
+        return { ...study, qualification: { ...q, checklist: replace(q.checklist, conflict.theirs) } }
+      case 'waterLine':
+        return { ...study, qualification: { ...q, waterLines: replace(q.waterLines, conflict.theirs) } }
+      case 'tempPoint':
+        return { ...study, qualification: { ...q, tempPoints: replace(q.tempPoints, conflict.theirs) } }
+      case 'setting':
+        return { ...study, qualification: { ...q, [conflict.id]: conflict.theirs } }
+    }
   }
   if (conflict.field === 'confirmation') {
     const a = study.analysis ?? { series: {} }

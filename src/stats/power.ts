@@ -51,9 +51,11 @@ export function noncentralTCdf(t: number, df: number, ncp: number): number {
  * at two-sided significance level `alpha`, assuming `modelDf` parameters consumed (default 2:
  * intercept + main effect, matching Johnson Table 9.2).
  */
-export function factorialPower(totalRuns: number, d: number, alpha = DEFAULT_ALPHA, modelDf = 2): number {
-  if (!Number.isFinite(totalRuns) || totalRuns <= modelDf || !Number.isFinite(d) || d <= 0) return 0
-  const df = Math.max(1, totalRuns - modelDf)
+export function factorialPower(totalRuns: number, d: number, alpha = DEFAULT_ALPHA, modelDf = 2, errorRuns = totalRuns): number {
+  if (!Number.isFinite(totalRuns) || totalRuns < 2 || !Number.isFinite(errorRuns) || errorRuns <= modelDf || !Number.isFinite(d) || d <= 0) return 0
+  // `totalRuns` = runs at the factor's low or high level (they estimate the effect); `errorRuns` = every run,
+  // center points included, since all of them leave residual degrees of freedom once `modelDf` terms are fitted.
+  const df = errorRuns - modelDf
   const tCrit = tQuantile(1 - alpha / 2, df)
   const ncp = (d * Math.sqrt(totalRuns)) / 2
   const beta = noncentralTCdf(tCrit, df, ncp) - noncentralTCdf(-tCrit, df, ncp)
@@ -71,6 +73,66 @@ export function requiredRuns(d: number, targetPower: number, alpha = DEFAULT_ALP
     if (factorialPower(n, d, alpha) >= targetPower) return n
   }
   return null
+}
+
+/**
+ * Power for one main effect of an actual design, rather than Johnson's two-group table:
+ * only runs with the factor at its low or high level (|coded| ≥ 1) estimate the effect, so center
+ * points and Box–Behnken runs with the factor at its middle level don't count toward it, and the
+ * error degrees of freedom are what the design's model leaves over.
+ * Uses the factor with the fewest such runs, so every main effect has at least this power.
+ */
+export function designPower(coded: number[][], modelTerms: number, d: number, alpha = DEFAULT_ALPHA): number {
+  if (!coded.length) return 0
+  return factorialPower(effectRuns(coded), d, alpha, modelTerms, coded.length)
+}
+
+/** Runs with the least-covered factor at its low or high level (|coded| ≥ 1). */
+function effectRuns(coded: number[][]): number {
+  const k = coded[0]?.length ?? 0
+  let fewest = Infinity
+  for (let j = 0; j < k; j++) fewest = Math.min(fewest, coded.filter((x) => Math.abs(x[j]) >= 1 - 1e-9).length)
+  return Number.isFinite(fewest) ? fewest : 0
+}
+
+/**
+ * Smallest number of replicates that reaches `targetPower`, given the planned runs (`coded`, all
+ * `replicates` of them) — each extra replicate adds the same runs again. Null past `maxReplicates`.
+ */
+export function requiredReplicates(
+  coded: number[][],
+  replicates: number,
+  modelTerms: number,
+  d: number,
+  targetPower: number,
+  alpha = DEFAULT_ALPHA,
+  maxReplicates = 200,
+): number | null {
+  if (!coded.length || !Number.isFinite(d) || d <= 0) return null
+  const reps = Math.max(1, replicates)
+  const effectPer = effectRuns(coded) / reps
+  const runsPer = coded.length / reps
+  for (let r = 1; r <= maxReplicates; r++) {
+    if (factorialPower(effectPer * r, d, alpha, modelTerms, runsPer * r) >= targetPower) return r
+  }
+  return null
+}
+
+/**
+ * Terms in the model each design type is built to fit: main effects for screening designs, main effects
+ * and two-factor interactions for full factorials, plus squared terms for response surface designs.
+ */
+export function designModelTerms(type: string, k: number): number {
+  const twoFi = (k * (k - 1)) / 2
+  switch (type) {
+    case 'plackett-burman':
+    case 'fractional-factorial':
+      return 1 + k
+    case 'full-factorial':
+      return 1 + k + twoFi
+    default:
+      return 1 + 2 * k + twoFi
+  }
 }
 
 export interface BaselineCapability {

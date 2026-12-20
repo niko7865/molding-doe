@@ -99,6 +99,39 @@ describe('process tolerances and alarm limits', () => {
     expect(neg[0].limitHigh).toBeCloseTo(1010, 1)
   })
 
+  it('keeps monitoring limits inside the line crossings by the prediction interval when there is scatter', () => {
+    const s = linearStudy({ noiseAmp: 0.1, specHalfWidth: 0.5 })
+    // Scatter that the monitored output does not explain, so the part-vs-peak fit has residual error.
+    s.runs = s.runs.map((r, i) => ({ ...r, results: { ...r.results, dim: [(r.results.dim[0] ?? 0) + (i % 2 ? 0.08 : -0.08)] } }))
+    const [m] = computeMonitoringLimits(s, 'peak')
+    expect(m.noMargin).toBe(false)
+    expect(m.limitLow!).toBeGreaterThan(m.meanLimitLow!)
+    expect(m.limitHigh!).toBeLessThan(m.meanLimitHigh!)
+
+    // A spec narrower than the scatter leaves no monitoring window at all.
+    const tight: Study = { ...s, responses: s.responses.map((r) => (r.id === 'dim' ? { ...r, specLow: 9.95, specHigh: 10.05 } : r)) }
+    const [none] = computeMonitoringLimits(tight, 'peak')
+    expect(none.noMargin).toBe(true)
+    expect(none.limitLow).toBeNull()
+  })
+
+  it('checks every cavity, so one cavity drifting out of spec limits the tolerance even when the mean is in', () => {
+    let s = linearStudy({ noiseAmp: 0, specHalfWidth: 0.5 })
+    s = { ...s, cavities: 2, responses: s.responses.map((r) => (r.id === 'dim' ? { ...r, perCavity: true } : r)) }
+    // Cavity 2 runs 0.2 heavier, cavity 1 0.2 lighter: the mean follows dim = 10 + a + 0.5b exactly.
+    s.runs = s.runs.map((r) => {
+      const v = r.results.dim[0]!
+      return { ...r, results: { ...r.results, dim: [v - 0.2, v + 0.2] } }
+    })
+    const res = computeProcessTolerances(s, { setpoint: [0, 0], basis: 'mean' })
+    const fA = res.factors[0]
+    // Mean alone would allow coded ±0.5 (45–55 °C); cavity 2 hits 10.5 at +0.3 and cavity 1 hits 9.5 at -0.3.
+    expect(fA.high).toBeCloseTo(53, 2)
+    expect(fA.low).toBeCloseTo(47, 2)
+    expect(fA.limitingHigh).toBe('Dimension, cavity 2')
+    expect(fA.limitingLow).toBe('Dimension, cavity 1')
+  })
+
   it('tightens hold time tolerance using the gate seal study on the demo study', () => {
     const demo = demoStudy()
     const res = computeProcessTolerances(demo, { basis: 'mean' })
@@ -108,6 +141,29 @@ describe('process tolerances and alarm limits', () => {
     expect(holdTime.clippedLow).toBe(false)
     expect(holdTime.alarmLow).toBeGreaterThanOrEqual(holdTime.low - 1e-9)
     expect(holdTime.alarmHigh).toBeLessThanOrEqual(holdTime.high + 1e-9)
+  })
+
+  it('uses the pack and hold step for the hold-time minimum only when the gate never seals and the step is bracketed', () => {
+    const demo = demoStudy()
+    const rising = [1, 2, 3, 4, 5, 6].map((time) => ({ time, weight: 10 + time * 0.1 }))
+    const packHold = {
+      packPressure: 8000,
+      packTime: 5,
+      packOnlyWeight: 11.1,
+      pressureRows: [],
+      timeRows: [10, 5, 4, 3, 2].map((time, i) => ({ time, weight: [11.1, 11.1, 11.1, 11.1, 11.08][i] })),
+    }
+    const withGate = (gs: object): Study => ({ ...demo, guide: { ...demo.guide, gateSeal: { ...demo.guide!.gateSeal!, rows: rising, ...gs } } })
+    const holdTime = factorFromPreset('hold_time')
+
+    expect(moldingConstraintsFor(withGate({ packHold }), holdTime)).toMatchObject({ min: 3, minSource: 'Pack and hold step (hold stage)' })
+    // Still rising with no pack and hold step: no seal time to hold past, so no minimum.
+    expect(moldingConstraintsFor(withGate({ packHold: undefined }), holdTime)).toEqual({})
+    // The shortest hold time tested still held the weight, so the real minimum is lower and unknown.
+    const unbracketed = { ...packHold, timeRows: [{ time: 5, weight: 11.12 }, { time: 4, weight: 11.1 }] }
+    expect(moldingConstraintsFor(withGate({ packHold: unbracketed }), holdTime)).toEqual({})
+    // Valve gates have no hold phase.
+    expect(moldingConstraintsFor(withGate({ packHold, gate: 'valve' }), holdTime)).toEqual({})
   })
 
   it('applies molding study and material datasheet constraints and ignores skipped studies', () => {

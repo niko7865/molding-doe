@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { SectionId } from '../app/sections'
-import { aliasStructure, baselineCapability, DEFAULT_ALPHA, definingRelationNames, factorialPower, LETTERS, newSeed, requiredRuns } from '../stats'
+import { aliasStructure, baselineCapability, DEFAULT_ALPHA, definingRelationNames, designModelTerms, designPower, LETTERS, newSeed, requiredReplicates, requiredRuns } from '../stats'
 import { applyDesign, choiceKey, defaultDraft, describeDesign, designChoices, designIsStale, hasResults, previewDesign, syncResults, type DesignDraft } from '../study/design'
 import { FACTOR_PRESETS, factorFromPreset } from '../study/presets'
 import { newId, type Factor, type Response, type Study } from '../study/schema'
@@ -415,15 +415,29 @@ function DesignCard({ study, ws, go }: { study: Study; ws: Workspace; go?: (id: 
         <SampleSizeSection
           study={study}
           ws={ws}
-          baseRuns={choices.find((c) => c.key === choiceKey(draft, k))?.runs ?? preview.runs.length}
           replicates={draft.replicates}
+          coded={preview.runs.map((r) => r.coded ?? [])}
+          modelTerms={designModelTerms(draft.type, k)}
         />
       )}
     </section>
   )
 }
 
-function SampleSizeSection({ study, ws, baseRuns, replicates }: { study: Study; ws: Workspace; baseRuns: number; replicates: number }) {
+function SampleSizeSection({
+  study,
+  ws,
+  replicates,
+  coded,
+  modelTerms,
+}: {
+  study: Study
+  ws: Workspace
+  replicates: number
+  /** Coded settings of every planned run (all replicates, center points included). */
+  coded: number[][]
+  modelTerms: number
+}) {
   const continuous = study.responses.filter((r) => r.kind === 'continuous')
   const defaultResp = continuous.find((r) => r.specLow !== undefined && r.specHigh !== undefined) ?? continuous[0]
   const [respId, setRespId] = useState<string>(() => defaultResp?.id ?? '')
@@ -449,8 +463,9 @@ function SampleSizeSection({ study, ws, baseRuns, replicates }: { study: Study; 
   const sd = sdOverride ?? cap?.sd
   const d = delta !== undefined && sd !== undefined && sd > 0 ? delta / sd : 0
 
-  const currentRuns = baseRuns * replicates
-  const currentPower = d > 0 ? factorialPower(currentRuns, d, alpha) : null
+  const currentRuns = coded.length
+  const runsPerReplicate = Math.round(coded.length / Math.max(1, replicates))
+  const currentPower = d > 0 ? designPower(coded, modelTerms, d, alpha) : null
   const hasHtc = study.factors.some((f) => f.hardToChange)
 
   const rawText = baselineText[resp.id] ?? (baselineDisplay.length ? baselineDisplay.map((v) => Number(v.toPrecision(6))).join(', ') : '')
@@ -532,27 +547,30 @@ function SampleSizeSection({ study, ws, baseRuns, replicates }: { study: Study; 
       {d > 0 ? (
         <>
           <p className="small">
-            Standardized difference d = Δ ÷ SD = <strong>{d.toFixed(2)}</strong> at α = {alpha.toFixed(2)}. Current plan ({baseRuns} base runs × {replicates} replicate{replicates === 1 ? '' : 's'} = {currentRuns} runs):{' '}
-            <strong>{((currentPower ?? 0) * 100).toFixed(0)}% power</strong>.
+            Standardized difference d = Δ ÷ SD = <strong>{d.toFixed(2)}</strong> at α = {alpha.toFixed(2)}. Current plan ({runsPerReplicate} runs × {replicates} replicate{replicates === 1 ? '' : 's'} = {currentRuns} runs):{' '}
+            <strong>{((currentPower ?? 0) * 100).toFixed(0)}% power</strong> for each main effect.
+          </p>
+          <p className="muted small">
+            Based on this design&apos;s model ({modelTerms} terms). Only runs with a factor at its low or high level count toward that factor&apos;s effect, so center points add error degrees of freedom but not power. Johnson&apos;s Table 9.2 column is the simple two-level comparison he prints, for reference.
           </p>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Target power</th>
-                  <th className="num">Total true replicates</th>
-                  <th>For this design ({baseRuns} base runs)</th>
+                  <th>For this design ({runsPerReplicate} runs per replicate)</th>
+                  <th className="num">Johnson Table 9.2 total</th>
                 </tr>
               </thead>
               <tbody>
                 {[0.7, 0.8, 0.9].map((target) => {
                   const needed = requiredRuns(d, target, alpha)
-                  const repsNeeded = needed !== null ? Math.ceil(needed / Math.max(1, baseRuns)) : null
+                  const repsNeeded = requiredReplicates(coded, replicates, modelTerms, d, target, alpha)
                   return (
                     <tr key={target}>
                       <td>{(target * 100).toFixed(0)}%</td>
+                      <td>{repsNeeded !== null ? `${runsPerReplicate} runs × ${repsNeeded} replicate${repsNeeded === 1 ? '' : 's'} = ${runsPerReplicate * repsNeeded} runs` : 'More than 200 replicates'}</td>
                       <td className="num">{needed ?? '>4000'}</td>
-                      <td>{repsNeeded !== null ? `${baseRuns} base runs × ${repsNeeded} replicate${repsNeeded === 1 ? '' : 's'} = ${baseRuns * repsNeeded} runs` : '–'}</td>
                     </tr>
                   )
                 })}

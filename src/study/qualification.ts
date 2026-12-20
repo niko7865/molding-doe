@@ -6,6 +6,22 @@ import { GUIDE_ORDER, SETTINGS, type SettingKey } from './settings'
 import { computeProcessTolerances, type ProcessTolerancesResult } from './tolerances'
 import { toDisplay } from './units'
 
+/** Litres per minute in one US gallon per minute. */
+const LPM_PER_GPM = 3.785411784
+
+/** Water flow is stored in L/min and shown in L/min (metric) or US gpm (imperial), like other volumes. */
+export function flowUnit(units: Study['units']): string {
+  return units === 'imperial' ? 'gpm' : 'L/min'
+}
+
+export function flowToDisplay(lpm: number, units: Study['units']): number {
+  return units === 'imperial' ? lpm / LPM_PER_GPM : lpm
+}
+
+export function flowFromDisplay(value: number, units: Study['units']): number {
+  return units === 'imperial' ? value * LPM_PER_GPM : value
+}
+
 /** Default allowable mold surface temperature spread around setpoint: ±10 °F in °C. */
 export const DEFAULT_TEMP_SPREAD_C = (10 * 5) / 9
 

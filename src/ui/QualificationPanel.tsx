@@ -7,6 +7,9 @@ import {
   defaultChecklist,
   evaluateTempMap,
   finalProcessSheet,
+  flowFromDisplay,
+  flowToDisplay,
+  flowUnit,
   qualificationFlow,
 } from '../study/qualification'
 import { newId, type MoldTempPoint, type Qualification, type QualificationChecklistItem, type Study, type WaterLine } from '../study/schema'
@@ -178,7 +181,7 @@ export function QualificationReport({ study }: { study: Study }) {
                     <th>Circuit</th>
                     <th>In</th>
                     <th>Out</th>
-                    <th className="num">Flow rate</th>
+                    <th className="num">Flow rate ({flowUnit(study.units)})</th>
                     <th className="num">Supply temp</th>
                   </tr>
                 </thead>
@@ -189,7 +192,7 @@ export function QualificationReport({ study }: { study: Study }) {
                       <td>{w.circuit}</td>
                       <td>{w.portIn}</td>
                       <td>{w.portOut}</td>
-                      <td className="num">{w.flowRate !== undefined ? fmt(w.flowRate) : '–'}</td>
+                      <td className="num">{w.flowRate !== undefined ? fmt(flowToDisplay(w.flowRate, study.units)) : '–'}</td>
                       <td className="num">{w.supplyTemp !== undefined ? formatValue(w.supplyTemp, 'temperature', study) : '–'}</td>
                     </tr>
                   ))}
@@ -417,7 +420,7 @@ export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: St
                   <th>Circuit</th>
                   <th>In</th>
                   <th>Out</th>
-                  <th>Flow rate</th>
+                  <th>Flow rate ({flowUnit(study.units)})</th>
                   <th>Supply temp ({tUnit})</th>
                   <th />
                 </tr>
@@ -443,7 +446,12 @@ export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: St
                       <input value={w.portOut} style={{ width: '5rem' }} onChange={(e) => updateWater(w.id, { portOut: e.target.value })} />
                     </td>
                     <td>
-                      <NumberField label={`Flow rate ${w.circuit}`} value={w.flowRate} quantity="none" units="metric" min={0} onChange={(v) => updateWater(w.id, { flowRate: v })} />
+                      <NumberField label={`Flow rate ${w.circuit}`} value={w.flowRate !== undefined ? Number(flowToDisplay(w.flowRate, study.units).toPrecision(6)) : undefined}
+                        quantity="none"
+                        units="metric"
+                        min={0}
+                        onChange={(v) => updateWater(w.id, { flowRate: v !== undefined ? flowFromDisplay(v, study.units) : undefined })}
+                      />
                     </td>
                     <td>
                       <NumberField label={`Supply temp ${w.circuit}`} value={w.supplyTemp} quantity="temperature" units={study.units} onChange={(v) => updateWater(w.id, { supplyTemp: v })} />
