@@ -1,16 +1,8 @@
 import type { ReactNode } from 'react'
-import { ReviewContext } from './readingContext'
+import { goToReading, ReviewContext } from './readingContext'
 import { useDialog } from './dialogContext'
 import type { MeasurementCheck } from './measurementChecks'
 import './measurementReview.css'
-
-function goToReading(id: string) {
-  const field = document.getElementById(id)
-  if (!field) return
-  const target = field.querySelector('button') ?? field
-  target.focus({ preventScroll: true })
-  target.scrollIntoView({ block: 'center', inline: 'center' })
-}
 
 export function MeasurementReview({ checks, notes, onNotes, children }: {
   checks: MeasurementCheck[]

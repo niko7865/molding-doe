@@ -1,4 +1,6 @@
 import { useId, useMemo, useState, type PointerEvent, type ReactNode } from 'react'
+import { ChartInspector } from './ChartInspector'
+import { useChartSelection, type ChartSelection, type ChartSource } from './chartSelection'
 import { fmt, ticks } from './chartUtils'
 
 /** Small SVG charts for the analysis view. Colors come from the --viz-* tokens in index.css. */
@@ -37,6 +39,8 @@ function Frame({
   desc,
   legend,
   onBackgroundTap,
+  selection,
+  guideLabel,
 }: {
   height: number
   title: string
@@ -45,10 +49,18 @@ function Frame({
   desc?: string
   legend?: [string, string]
   onBackgroundTap?: () => void
+  selection?: ChartSelection
+  guideLabel?: string
 }) {
   return (
-    <figure className="chart">
+    <figure className={selection ? 'chart study-chart' : 'chart'}>
       <figcaption>{title}</figcaption>
+      {selection && (
+        <div className="chart-key no-print">
+          {guideLabel && <span>{guideLabel}</span>}
+          <span className="muted">Select a point or use the arrows</span>
+        </div>
+      )}
       {legend && (
         <div className="legend">
           <span>
@@ -62,7 +74,7 @@ function Frame({
       <div className="chart-box">
         <svg
           viewBox={`0 0 ${W} ${height}`}
-          role="img"
+          role={selection ? 'group' : 'img'}
           aria-label={desc ?? title}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) onBackgroundTap?.()
@@ -71,11 +83,12 @@ function Frame({
           {children}
         </svg>
         {hover && (
-          <div className="tooltip" style={{ left: `${(hover.x / W) * 100}%`, top: `${(hover.y / height) * 100}%` }}>
+          <div className="tooltip" style={{ left: selection ? `clamp(25%, ${(hover.x / W) * 100}%, 75%)` : `${(hover.x / W) * 100}%`, top: `${(hover.y / height) * 100}%` }}>
             {hover.text}
           </div>
         )}
       </div>
+      {selection && <ChartInspector selection={selection} />}
     </figure>
   )
 }
@@ -119,6 +132,7 @@ function XAxis({ x, ticks: t, y0, label, height }: { x: (v: number) => number; t
 }
 
 export interface BarItem {
+  source?: ChartSource
   label: string
   value: number
   /** Shown in the tooltip, e.g. the signed effect. */
@@ -145,17 +159,18 @@ export function ParetoChart({
 }) {
   const [hover, setHover] = useState<Hover | null>(null)
   const sorted = keepOrder ? items : [...items].sort((a, b) => b.value - a.value)
-  const row = 22
-  const top = PAD.top + 14
-  // Room for the longest label (about 6px per character at 11px), within reason.
-  const left = Math.min(220, 16 + Math.max(...sorted.map((i) => i.label.length)) * 6)
-  const height = top + sorted.length * row + PAD.bottom
+  const selection = useChartSelection(sorted)
+  const row = selection ? 42 : 22
+  const top = selection ? 34 : PAD.top + 14
+  // Leave more space for touch layouts, where labels are enlarged on narrow screens.
+  const left = Math.min(220, 16 + Math.max(...sorted.map((i) => i.label.length)) * (selection ? 9 : 6))
+  const height = top + sorted.length * row + (selection ? 54 : PAD.bottom)
   const max = Math.max(...sorted.map((i) => i.value), reference ?? 0) * 1.05 || 1
   const x = scale(0, max, left, W - PAD.right)
   const t = ticks(0, max, 4)
   const y0 = top + sorted.length * row
   return (
-    <Frame title={title} height={height} hover={hover} onBackgroundTap={() => setHover(null)}>
+    <Frame title={title} height={height} hover={hover} selection={selection} guideLabel={referenceLabel} onBackgroundTap={() => setHover(null)}>
       {t.map((v) => (
         <line key={v} x1={x(v)} x2={x(v)} y1={top} y2={y0} className="grid" />
       ))}
@@ -165,19 +180,24 @@ export function ParetoChart({
         const show = () => setHover({ x: x(it.value), y: y + row / 2, text: <>{it.label}: {it.detail ?? fmt(it.value)}</> })
         return (
           <g
-            key={it.label}
-            onPointerEnter={show}
+            key={i}
+            {...selection?.attributes(i)}
+            onPointerEnter={(event) => {
+              if (!selection || (event.pointerType === 'mouse' && selection.index !== i)) show()
+            }}
             onPointerLeave={() => setHover(null)}
-            onPointerDown={(e) => {
+            onPointerDown={selection ? () => setHover(null) : (e) => {
               e.stopPropagation()
               show()
             }}
           >
-            <rect x={left} y={y} width={W - PAD.right - left} height={row} fill="transparent" />
+            <rect x={selection ? 0 : left} y={y} width={W - PAD.right - (selection ? 0 : left)} height={row} fill="transparent" />
+            {selection?.index === i && <rect className="chart-selected no-print" x={1} y={y + 1} width={W - PAD.right} height={row - 2} rx={4} />}
             <text x={left - 6} y={y + row / 2} dy="0.32em" textAnchor="end" className="tick-label">
-              {it.label}
+              {selection && it.label.length > 21 ? `${it.label.slice(0, 20)}…` : it.label}
             </text>
             <rect x={left} y={y + 3} width={Math.max(1, x(it.value) - left)} height={row - 6} rx={3} className={it.active ? 'bar' : 'bar muted-bar'} />
+            {selection?.points[i].check && <CheckMark x={x(it.value)} y={y + row / 2} />}
           </g>
         )
       })}
@@ -199,7 +219,12 @@ export function ParetoChart({
   )
 }
 
+function CheckMark({ x, y }: { x: number; y: number }) {
+  return <rect className="chart-flag no-print" x={x - 7} y={y - 7} width={14} height={14} transform={`rotate(45 ${x} ${y})`} />
+}
+
 export interface ScatterPoint {
+  source?: ChartSource
   x: number
   y: number
   label?: string
@@ -224,6 +249,8 @@ export function ScatterChart({
   xTicks,
   tooltip,
   box,
+  guideLabel,
+  xBand,
   curve,
 }: {
   title: string
@@ -246,41 +273,49 @@ export function ScatterChart({
   tooltip?: (p: ScatterPoint) => string
   /** Outlined region, e.g. a suggested range for two factors. */
   box?: { x: [number, number]; y: [number, number]; label: string }
+  /** Explain the reference or shaded interval in the editable study. */
+  guideLabel?: string
+  xBand?: [number, number]
   /** A line through given (x, y) values, such as smoothed readings, drawn under the points. */
   curve?: { x: number; y: number }[]
 }) {
   const [hover, setHover] = useState<Hover | null>(null)
-  const height = 300
+  const selection = useChartSelection(points)
+  const padding = selection ? { top: 26, right: 26, bottom: 52, left: 86 } : PAD
+  const height = selection ? 320 : 300
   if (!points.length) return null
   const bandValues = (band ?? []).flatMap((v) => (v === undefined ? [] : [v]))
   const [xl, xh] = extent([...points.map((p) => p.x), ...(vline ? [vline.x] : [])])
   const [yl, yh] = extent([...points.map((p) => p.y), ...(curve ?? []).map((p) => p.y), ...(zeroLine ? [0] : []), ...bandValues])
-  const x = scale(xl, xh, PAD.left, W - PAD.right)
-  const y = scale(yl, yh, height - PAD.bottom, PAD.top)
-  const xt = xTicks ?? ticks(xl, xh)
+  const x = scale(xl, xh, padding.left, W - padding.right)
+  const y = scale(yl, yh, height - padding.bottom, padding.top)
+  const xt = xTicks ?? ticks(xl, xh, selection ? 4 : 5)
   const yt = ticks(yl, yh)
-  const clampY = (v: number) => Math.max(PAD.top, Math.min(height - PAD.bottom, v))
+  const clampY = (v: number) => Math.max(padding.top, Math.min(height - padding.bottom, v))
   const ordered = connect ? [...points].sort((a, b) => a.x - b.x) : []
   return (
-    <Frame title={title} height={height} hover={hover} legend={legend} onBackgroundTap={() => setHover(null)}>
+    <Frame title={title} height={height} hover={hover} selection={selection} guideLabel={guideLabel} legend={legend} onBackgroundTap={() => setHover(null)}>
       {band && (
         <rect
-          x={PAD.left}
-          width={W - PAD.right - PAD.left}
+          x={padding.left}
+          width={W - padding.right - padding.left}
           y={y(band[1] ?? yh)}
           height={Math.max(0, y(band[0] ?? yl) - y(band[1] ?? yh))}
           className="band"
         />
       )}
-      <YAxis y={y} ticks={yt} x0={PAD.left} x1={W - PAD.right} label={yLabel} />
-      <XAxis x={x} ticks={xt} y0={height - PAD.bottom} label={xLabel} height={height} />
+      {selection && xBand && xBand[1] > xBand[0] && (
+        <rect x={x(xBand[0])} width={x(xBand[1]) - x(xBand[0])} y={padding.top} height={height - padding.bottom - padding.top} className="study-band no-print" />
+      )}
+      <YAxis y={y} ticks={yt} x0={padding.left} x1={W - padding.right} label={yLabel} />
+      <XAxis x={x} ticks={xt} y0={height - padding.bottom} label={xLabel} height={height} />
       {vline && (() => {
         const vx = x(vline.x)
-        const flip = vx > W - PAD.right - 100
+        const flip = vx > W - padding.right - 100
         return (
           <g>
-            <line x1={vx} x2={vx} y1={PAD.top} y2={height - PAD.bottom} className="ref" />
-            <text x={flip ? vx - 4 : vx + 4} y={PAD.top + 10} textAnchor={flip ? 'end' : 'start'} className="ref-label">
+            <line x1={vx} x2={vx} y1={padding.top} y2={height - padding.bottom} className="ref" />
+            <text x={flip ? vx - 4 : vx + 4} y={selection ? padding.top - 8 : padding.top + 10} textAnchor={flip ? 'end' : 'start'} className="ref-label">
               {vline.label}
             </text>
           </g>
@@ -289,33 +324,43 @@ export function ScatterChart({
       {box && (
         <g>
           <rect x={x(box.x[0])} y={y(box.y[1])} width={x(box.x[1]) - x(box.x[0])} height={y(box.y[0]) - y(box.y[1])} className="box" />
-          <text x={x(box.x[0]) + 4} y={y(box.y[1]) - 4} className="ref-label">
+          <text x={x(box.x[0]) + 4} y={y(box.y[1]) - (selection ? 12 : 4)} className="ref-label">
             {box.label}
           </text>
         </g>
       )}
       {connect && <polyline points={ordered.map((p) => `${x(p.x)},${y(p.y)}`).join(' ')} className="line s1" />}
       {curve && curve.length > 1 && <polyline points={[...curve].sort((a, b) => a.x - b.x).map((p) => `${x(p.x)},${clampY(y(p.y))}`).join(' ')} className="line s1" />}
-      {zeroLine && <line x1={PAD.left} x2={W - PAD.right} y1={y(0)} y2={y(0)} className="ref" />}
+      {zeroLine && <line x1={padding.left} x2={W - padding.right} y1={y(0)} y2={y(0)} className="ref" />}
       {line && <line x1={x(line[0].x)} x2={x(line[1].x)} y1={clampY(y(line[0].y))} y2={clampY(y(line[1].y))} className="fit-line" />}
+      {selection && points.map((p, i) => (
+        <circle key={i} cx={x(p.x)} cy={y(p.y)} r={15} fill="transparent" className="point-hit" onClick={() => selection.select(i)} />
+      ))}
       {points.map((p, i) => {
         const show = () =>
           setHover({
             x: x(p.x),
             y: y(p.y),
-            text: tooltip ? tooltip(p) : <>{p.label ? `${p.label}: ` : ''}{fmt(p.y)} at {fmt(p.x)}</>,
+            text: p.source && selection
+              ? `${p.source.label} · ${p.source.detail}`
+              : tooltip ? tooltip(p) : <>{p.label ? `${p.label}: ` : ''}{fmt(p.y)} at {fmt(p.x)}</>,
           })
         return (
           <g
             key={i}
-            onPointerEnter={show}
+            {...selection?.attributes(i)}
+            onPointerEnter={(event) => {
+              if (!selection || (event.pointerType === 'mouse' && selection.index !== i)) show()
+            }}
             onPointerLeave={() => setHover(null)}
-            onPointerDown={(e) => {
+            onPointerDown={selection ? () => setHover(null) : (e) => {
               e.stopPropagation()
               show()
             }}
           >
-            <circle cx={x(p.x)} cy={y(p.y)} r={10} fill="transparent" />
+            {!selection && <circle cx={x(p.x)} cy={y(p.y)} r={10} fill="transparent" />}
+            {selection?.points[i].check && <CheckMark x={x(p.x)} y={y(p.y)} />}
+            {selection?.index === i && <circle cx={x(p.x)} cy={y(p.y)} r={12} className="chart-selected no-print" />}
             <circle cx={x(p.x)} cy={y(p.y)} r={p.highlight ? 5 : 4} className={p.group2 ? 'dot g2' : p.highlight ? 'dot' : 'dot muted-dot'} />
             {labelHighlighted && p.highlight && p.label && (
               <text x={x(p.x) - 7} y={y(p.y)} dy="0.32em" textAnchor="end" className="point-label">

@@ -273,7 +273,7 @@ export function balanceVerdict(imbalance: number, allowable = DEFAULT_ALLOWABLE_
 // 3. Pressure drop ---------------------------------------------------------------------------
 
 export interface PressureDropResult {
-  segments: { segment: string; pressure: number; drop: number }[]
+  segments: { rowIndex: number; segment: string; pressure: number; drop: number }[]
   /** Last segment's pressure as a fraction of the press maximum. */
   usage: number | null
   verdict: 'ok' | 'tight' | 'limited' | null
@@ -283,7 +283,7 @@ export interface PressureDropResult {
 
 /** Readings are multiplied by `ratio`, the press's intensification ratio (1 for a plastic-pressure readout). */
 export function pressureDrop(p: NonNullable<Guide['pressureDrop']>, maxPressure: number | undefined, ratio = 1): PressureDropResult {
-  const rows = p.rows.filter((r) => finite(r.pressure)).map((r) => ({ segment: r.segment, pressure: r.pressure! * ratio }))
+  const rows = p.rows.flatMap((r, rowIndex) => finite(r.pressure) ? [{ rowIndex, segment: r.segment, pressure: r.pressure! * ratio }] : [])
   const segments = rows.map((r, i) => ({ ...r, drop: r.pressure - (i > 0 ? rows[i - 1].pressure : 0) }))
   const last = segments.at(-1)?.pressure
   const usage = last !== undefined && maxPressure ? last / maxPressure : null
@@ -297,14 +297,14 @@ export interface GateSealCavity {
   /** 0-based cavity index. */
   cavity: number
   /** Measured weights, with `smoothed`: the monotone (never falling) fit the seal rule reads. */
-  points: { time: number; weight: number; smoothed: number }[]
+  points: { rowIndex: number; time: number; weight: number; smoothed: number }[]
   sealTime: number | null
   stillRising: boolean
 }
 
 export interface GateSealResult {
   /** Points of the governing cavity (the one that seals last). */
-  points: { time: number; weight: number; smoothed: number }[]
+  points: { rowIndex: number; time: number; weight: number; smoothed: number }[]
   /** First hold time after which the weight stays within the tolerance of its maximum (latest across cavities). */
   sealTime: number | null
   /** Seal time plus a margin: 10% of it, at least 1 s (Kulkarni p205; Johnson p264). */
@@ -330,7 +330,7 @@ export function gateSealWeight(r: { weight: number | null; others?: (number | nu
 
 const withSealMargin = (t: number) => upToTenth(t + Math.max(MIN_SEAL_MARGIN, t * 0.1))
 
-function gateSealCavity(raw: { time: number; weight: number }[], g: NonNullable<Guide['gateSeal']>, cavity: number): GateSealCavity {
+function gateSealCavity(raw: { rowIndex: number; time: number; weight: number }[], g: NonNullable<Guide['gateSeal']>, cavity: number): GateSealCavity {
   // Part weight can only rise with hold time, so a dip is noise: smooth it out before reading the seal.
   const fitted = g.smooth === false ? raw.map((p) => p.weight) : isotonicIncreasing(raw.map((p) => p.weight))
   const points = raw.map((p, i) => ({ ...p, smoothed: fitted[i] }))
@@ -355,9 +355,9 @@ export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): Ga
   const cavities: GateSealCavity[] = []
   for (let c = 0; c < Math.max(1, cavityCount); c++) {
     const points = g.rows
-      .flatMap((r) => {
+      .flatMap((r, rowIndex) => {
         const w = gateSealWeight(r, c)
-        return finite(r.time) && finite(w) ? [{ time: r.time!, weight: w }] : []
+        return finite(r.time) && finite(w) ? [{ rowIndex, time: r.time!, weight: w }] : []
       })
       .sort((a, b) => a.time - b.time)
     if (c === 0 || points.length) cavities.push(gateSealCavity(points, g, c))
@@ -488,7 +488,7 @@ export function packHold(g: NonNullable<Guide['gateSeal']>): PackHoldResult {
 
 export interface CoolingResult {
   /** Measured values, with `smoothed`: the monotone fit (one direction only) the rule reads. */
-  points: { time: number; value: number; smoothed: number }[]
+  points: { rowIndex: number; time: number; value: number; smoothed: number }[]
   /** Shortest cooling time from which every longer time is in spec (or stable without a spec). */
   shortest: number | null
   basis: 'spec' | 'stable' | null
@@ -501,8 +501,7 @@ export const STABLE_FRACTION = 0.05
 
 export function coolingTime(c: NonNullable<Guide['cooling']>): CoolingResult {
   const raw = c.rows
-    .filter((r) => finite(r.time) && finite(r.value))
-    .map((r) => ({ time: r.time!, value: r.value! }))
+    .flatMap((r, rowIndex) => finite(r.time) && finite(r.value) ? [{ rowIndex, time: r.time!, value: r.value! }] : [])
     .sort((a, b) => a.time - b.time)
   // A dimension moves one way as cooling time grows; smooth it in whichever direction fits best.
   const values = raw.map((p) => p.value)
@@ -527,8 +526,8 @@ export function coolingTime(c: NonNullable<Guide['cooling']>): CoolingResult {
 // 6. Process window --------------------------------------------------------------------------
 
 export interface WindowResult {
-  good: { temp: number; hold: number }[]
-  bad: { temp: number; hold: number; outcome: string }[]
+  good: { rowIndex: number; temp: number; hold: number }[]
+  bad: { rowIndex: number; temp: number; hold: number; outcome: string }[]
   /** Largest defect-free box of good settings: the process window, and a starting point for DOE ranges. */
   temp: [number, number] | null
   hold: [number, number] | null
@@ -540,7 +539,9 @@ type Box = { temp: [number, number]; hold: [number, number] }
 const inside = (p: { temp: number; hold: number }, b: Box) => p.temp >= b.temp[0] && p.temp <= b.temp[1] && p.hold >= b.hold[0] && p.hold <= b.hold[1]
 
 export function processWindow(w: Pick<NonNullable<Guide['window']>, 'rows'>): WindowResult {
-  const rows = w.rows.filter((r) => finite(r.temp) && finite(r.hold)).map((r) => ({ temp: r.temp!, hold: r.hold!, outcome: r.outcome }))
+  const rows = w.rows.flatMap((r, rowIndex) =>
+    finite(r.temp) && finite(r.hold) ? [{ rowIndex, temp: r.temp!, hold: r.hold!, outcome: r.outcome }] : [],
+  )
   const good = rows.filter((r) => r.outcome === 'good')
   const bad = rows.filter((r) => r.outcome !== 'good')
   const none = { good, bad, temp: null, hold: null, trimmed: false }
@@ -594,6 +595,7 @@ export function screwSurfaceSpeed(diameterMm: number | undefined, rpm: number | 
 }
 
 export interface ScrewRecoveryPoint {
+  rowIndex: number
   /** Back pressure as entered (press readout). */
   backPressure: number
   /** Plastic back pressure (backPressure × ratio). */
@@ -631,7 +633,7 @@ export function screwRecovery(
   const ratio = opts.ratio && Number.isFinite(opts.ratio) && opts.ratio > 0 ? opts.ratio : 1
   const maxRange = sr.maxRange ?? DEFAULT_RECOVERY_RANGE
   const points: ScrewRecoveryPoint[] = sr.rows
-    .map((r) => {
+    .map((r, rowIndex) => {
       if (!finite(r.backPressure)) return null
       const times = r.times.filter(finite)
       if (times.length < 2) return null
@@ -640,6 +642,7 @@ export function screwRecovery(
       const mean = times.reduce((a, b) => a + b, 0) / times.length
       const range = max - min
       return {
+        rowIndex,
         backPressure: r.backPressure,
         plasticPressure: r.backPressure * ratio,
         times,

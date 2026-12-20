@@ -1,0 +1,67 @@
+@media screen {
+  .study-chart {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+    gap: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-chart figcaption { font-size: 1.05rem; line-height: 1.35; }
+  .chart-key, .chart-selection, .chart-actions, .chart-stepper {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .chart-key, .chart-selection, .chart-actions { flex-wrap: wrap; justify-content: space-between; }
+  .chart-key { font-size: .85rem; }
+  .chart-key > :not(.muted) { color: var(--complete); font-weight: 600; }
+  .study-chart .study-band, .study-chart .box {
+    fill: var(--complete);
+    fill-opacity: .13;
+  }
+  .study-chart .box { stroke: var(--complete); }
+  .study-chart .ref-label { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+  .study-chart [data-point], .point-hit { cursor: pointer; touch-action: manipulation; }
+  .study-chart .tooltip {
+    max-width: 50%; width: max-content; white-space: normal; text-align: center; overflow-wrap: anywhere;
+  }
+  .study-chart .ref, .chart-selected, .chart-flag { pointer-events: none; }
+  .chart-selected { fill: none; stroke: var(--accent); stroke-width: 2; }
+  .chart-flag { fill: var(--attention-bg); stroke: var(--attention); stroke-width: 2; }
+  .study-chart [data-point]:focus:not(:focus-visible) { outline: none; }
+  .study-chart [data-point]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .study-chart [data-point]:hover :is(.dot, .bar) { stroke: var(--text); stroke-width: 2; }
+  .chart-inspector {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--bg);
+    font-size: .925rem;
+  }
+  .chart-selection > div:first-child { flex: 1 1 230px; overflow-wrap: anywhere; }
+  .chart-selection strong { color: var(--accent); }
+  .chart-stepper { gap: 4px; margin-left: auto; }
+  .chart-stepper .btn { font-size: 1.5rem; min-width: 44px; line-height: 1; padding: 4px; }
+  .chart-stepper span { text-align: center; min-width: 58px; color: var(--muted); }
+  .chart-actions { justify-content: flex-end; }
+  .chart-actions select { flex: 1 1 140px; max-width: 235px; }
+  .chart-actions .btn { color: var(--accent); font-weight: 600; }
+  .chart-check { color: var(--attention); overflow-wrap: anywhere; margin-right: auto; }
+  .chart-inspector p.chart-check { border-left: 3px solid currentColor; padding-left: 8px; }
+}
+@media screen and (max-width: 660px) {
+  .study-chart { padding: 10px; gap: 6px; }
+  .chart-inspector { padding: 8px; gap: 6px; }
+  .chart-selection > div:first-child { flex-basis: 100%; }
+  .chart-stepper { justify-content: space-between; width: 100%; }
+  .chart-actions select { max-width: none; }
+  .chart-actions .btn { flex: 1 0 auto; }
+  .study-chart text { font-size: 15px; }
+}
+@media screen and (max-width: 500px) {
+  .study-chart text, .study-chart .axis-label { font-size: 18px; }
+  .study-chart .ref-label { font-size: 16px; }
+}

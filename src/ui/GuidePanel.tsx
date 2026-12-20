@@ -28,6 +28,7 @@ import { doeEnabled, type Guide, type Study } from '../study/schema'
 import { fromDisplay, toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
 import { fmt } from './chartUtils'
+import { rowSource } from './chartSelection'
 import { ParetoChart, ScatterChart } from './charts'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
@@ -221,12 +222,16 @@ function ViscosityResultView({ study, report = false }: { study: Study; report?:
         points={r.points.map((p) => ({
           x: xVal(p),
           y: visc(p.viscosity),
+          source: rowSource(p.rowIndex,
+            `${formatValue(p.speed, 'speed', study)} · ${fmt(p.shearRate)} 1/s · ${fmt(visc(p.viscosity))} ${viscosityUnit(study)}`,
+            [[0, 'Injection speed'], [1, 'Fill time'], [2, 'Peak pressure']], p.pressureLimited ? 'Pressure-limited' : undefined),
           label: p.pressureLimited ? 'Pressure-limited' : `${formatValue(p.speed, 'speed', study)} (${fmt(p.shearRate)} 1/s)`,
           highlight: true,
           group2: p.pressureLimited,
         }))}
         xLabel={byShear ? 'Effective shear rate, 1 / fill time (1/s)' : `Injection speed (${unitLabel('speed', study.units)})`}
         yLabel={`Relative viscosity (${viscosityUnit(study)})`}
+        guideLabel={flatLabel ? `Level-off point · ${flatLabel}` : undefined}
         legend={limited.length > 0 ? ['Usable', 'Pressure-limited'] : undefined}
         connect={!r.smooth}
         curve={r.smooth ? r.points.flatMap((p) => (p.smoothed === undefined ? [] : [{ x: xVal(p), y: visc(p.smoothed) }])) : undefined}
@@ -370,14 +375,27 @@ function BalanceResultView({ study }: { study: Study }) {
   const allowable = g.allowable ?? DEFAULT_ALLOWABLE_IMBALANCE
   const verdict = balanceVerdict(r.imbalance, allowable)
   const series = shortShotSeries(g, study.cavities, allowable)
-  const shotPoints = r.shotsPerCavity.flatMap((shots, c) =>
-    shots.length > 1
-      ? shots.map((w, s) => ({ x: c + 1, y: toDisplay(w, 'mass', study.units), label: `Cavity ${c + 1}, shot ${s + 1}`, highlight: false }))
-      : [],
-  )
-  const meanPoints = r.means.flatMap((m, c) =>
-    m === null ? [] : [{ x: c + 1, y: toDisplay(m, 'mass', study.units), label: `Cavity ${c + 1} mean`, highlight: true }],
-  )
+  // Preserve the original shot numbers when some cavities have blank readings.
+  const shots = r.means.map((_, c) => g.rows.flatMap((row, i) => {
+    const w = row[c]
+    if (w == null || !Number.isFinite(w)) return []
+    const name = `Cavity ${c + 1}`
+    const detail = formatValue(w, 'mass', study)
+    return [{
+      x: c + 1, y: toDisplay(w, 'mass', study.units), label: `${name}, shot ${i + 1}`, highlight: false,
+      source: rowSource(i, detail, [[c, `Shot ${i + 1} · ${detail}`]], name),
+    }]
+  }))
+  const shotPoints = shots.flatMap((group) => group.length > 1 ? group : [])
+  const meanPoints = r.means.flatMap((m, c) => {
+    if (m === null) return []
+    const label = `Cavity ${c + 1} mean`
+    const fields = shots[c].map((p) => p.source.fields[0])
+    return [{
+      x: c + 1, y: toDisplay(m, 'mass', study.units), label, highlight: true,
+      source: { label, detail: `${formatValue(m, 'mass', study)} · ${fields.length} ${fields.length === 1 ? 'shot' : 'shots'}`, fields, aggregate: fields.length > 1 },
+    }]
+  })
   return (
     <>
       <ScatterChart
@@ -527,9 +545,15 @@ function PressureDropResultView({ study }: { study: Study }) {
     <>
       <ParetoChart
         title="Peak plastic pressure at the end of each segment"
-        items={r.segments.map((s) => ({ label: s.segment || 'Segment', value: toDisplay(s.pressure, 'pressure', study.units), detail: `${pressureText(s.pressure, study)} (drop ${pressureText(s.drop, study)})`, active: true }))}
+        items={r.segments.map((s) => {
+          const detail = `${pressureText(s.pressure, study)} (drop ${pressureText(s.drop, study)})`
+          return {
+            label: s.segment || 'Segment', value: toDisplay(s.pressure, 'pressure', study.units), detail, active: true,
+            source: rowSource(s.rowIndex, detail, [[0, 'Peak pressure']], s.segment),
+          }
+        })}
         reference={max ? toDisplay(max, 'pressure', study.units) : undefined}
-        referenceLabel={max ? `Press max ${fmt(toDisplay(max, 'pressure', study.units))}` : undefined}
+        referenceLabel={max ? `Press max ${fmt(toDisplay(max, 'pressure', study.units))} ${unit}` : undefined}
         valueLabel={`Plastic pressure (${unit})`}
         keepOrder
       />
@@ -616,7 +640,13 @@ function GateSealResultView({ study }: { study: Study }) {
     <>
       <ScatterChart
         title={multi ? `Part weight vs hold time (cavity ${r.cavities[r.governing].cavity + 1}, the last to seal, highlighted)` : 'Part weight vs hold time'}
-        points={r.cavities.flatMap((cav, i) => cav.points.map((p) => ({ x: p.time, y: mass(p.weight), highlight: i === r.governing, label: multi ? `Cavity ${cav.cavity + 1}` : undefined })))}
+        points={r.cavities.flatMap((cav, i) => cav.points.map((p) => ({
+          x: p.time, y: mass(p.weight), highlight: i === r.governing, label: multi ? `Cavity ${cav.cavity + 1}` : undefined,
+          source: rowSource(p.rowIndex, `${fmt(p.time)} s · ${formatValue(p.weight, 'mass', study)}`,
+            [[cav.cavity + 1, 'Part weight'], [0, 'Hold time']], `Cavity ${cav.cavity + 1}`),
+        })))}
+        guideLabel={r.suggested !== null ? `Weight plateau from ${fmt(r.sealTime!)} s · Suggested hold ${fmt(r.suggested)} s` : undefined}
+        xBand={r.sealTime !== null ? [r.sealTime, r.points.at(-1)!.time] : undefined}
         xLabel="Hold time (s)"
         yLabel={`Part weight (${unitLabel('mass', study.units)})`}
         connect={!multi && g.smooth === false}
@@ -858,17 +888,27 @@ function CoolingResultView({ study }: { study: Study }) {
   const d = (v: number | undefined) => (v === undefined ? undefined : toDisplay(v, g.quantity, study.units))
   const unit = unitLabel(g.quantity, study.units)
   const invalidSpec = g.specLow !== undefined && g.specHigh !== undefined && g.specLow > g.specHigh
+  const usable: [number, number] | undefined = !invalidSpec && !r.unbracketed && r.shortest !== null
+    ? [r.shortest, r.points.at(-1)!.time] : undefined
   return (
     <>
       <ScatterChart
         title={`${g.label || 'Measurement'} vs cooling time`}
-        points={r.points.map((p) => ({ x: p.time, y: d(p.value)!, highlight: true }))}
+        points={r.points.map((p) => ({
+          x: p.time, y: d(p.value)!, highlight: true,
+          source: rowSource(p.rowIndex, `${fmt(p.time)} s · ${formatValue(p.value, g.quantity, study)}`,
+            [[1, g.label || 'Measurement'], [0, 'Cooling time']]),
+        }))}
+        guideLabel={usable
+          ? `${r.basis === 'spec' ? 'In spec' : 'Stable'} · ${fmt(usable[0])}${usable[0] === usable[1] ? '' : `–${fmt(usable[1])}`} s tested${g.smooth === false ? '' : ' · Smoothed'}`
+          : undefined}
+        xBand={usable}
         xLabel="Cooling time (s)"
         yLabel={unit ? `${g.label || 'Measurement'} (${unit})` : g.label || 'Measurement'}
         connect={g.smooth === false}
         curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: d(p.smoothed)! }))}
         band={!invalidSpec && (g.specLow !== undefined || g.specHigh !== undefined) ? [d(g.specLow), d(g.specHigh)] : undefined}
-        vline={r.shortest !== null ? { x: r.shortest, label: 'Shortest' } : undefined}
+        vline={usable ? { x: usable[0], label: 'Shortest' } : undefined}
       />
       {invalidSpec ? (
         <Suggestion tone="warn">Spec low is above spec high. Fix the spec limits to find the shortest cooling time.</Suggestion>
@@ -978,17 +1018,25 @@ function WindowResultView({ study }: { study: Study }) {
   const t = (v: number) => toDisplay(v, 'temperature', study.units)
   const p = (v: number) => toDisplay(v, 'pressure', study.units)
   const label = (o: string) => OUTCOMES.find((x) => x.value === o)?.label ?? o
+  const setting = (s: (typeof r.good)[number], outcome: string) => ({
+    x: t(s.temp), y: p(s.hold), label: outcome, highlight: true,
+    source: rowSource(s.rowIndex, `${formatValue(s.temp, 'temperature', study)} · ${pressureText(s.hold, study)}`,
+      [[0, temp], [1, 'Hold pressure']], outcome),
+  })
   return (
     <>
       <ScatterChart
         title={`Hold pressure vs ${temp.toLowerCase()}`}
         points={[
-          ...r.good.map((s) => ({ x: t(s.temp), y: p(s.hold), label: 'Good', highlight: true })),
-          ...r.bad.map((s) => ({ x: t(s.temp), y: p(s.hold), label: label(s.outcome), highlight: true, group2: true })),
+          ...r.good.map((s) => setting(s, 'Good')),
+          ...r.bad.map((s) => ({ ...setting(s, label(s.outcome)), group2: true })),
         ]}
         xLabel={`${temp} (${unitLabel('temperature', study.units)})`}
         yLabel={`Hold pressure (${unitLabel('pressure', study.units)})`}
         legend={['Good', 'Defect']}
+        guideLabel={r.temp && r.hold
+          ? `Window · ${fmt(t(r.temp[0]))}–${formatValue(r.temp[1], 'temperature', study)} · ${fmt(p(r.hold[0]))}–${pressureText(r.hold[1], study)}`
+          : undefined}
         box={r.temp && r.hold ? { x: [t(r.temp[0]), t(r.temp[1])], y: [p(r.hold[0]), p(r.hold[1])], label: 'Process window' } : undefined}
         tooltip={(pt) => `${pt.label} at ${fmt(pt.x)} ${unitLabel('temperature', study.units)}, ${fmt(pt.y)} ${unitLabel('pressure', study.units)}`}
       />
@@ -1162,7 +1210,12 @@ function ScrewRecoveryResultView({ study }: { study: Study }) {
       {r.points.length >= 2 ? (
         <ScatterChart
           title="Recovery-time range vs back pressure"
-          points={r.points.map((pt) => ({ x: showBack(pt.backPressure), y: pt.range, highlight: pt.ok }))}
+          points={r.points.map((pt) => ({
+            x: showBack(pt.backPressure), y: pt.range, highlight: pt.ok,
+            source: rowSource(pt.rowIndex, `${pressureText(pt.backPressure, study)} · ${fmt(pt.range)} s range · ${fmt(pt.mean)} s mean`,
+              [[0, 'Back pressure'], [1, 'Shot 1'], [2, 'Shot 2'], [3, 'Shot 3']], pt.ok ? 'Within limit' : 'Outside limit'),
+          }))}
+          guideLabel={`Target range · under ${fmt(r.maxRange)} s`}
           xLabel={`Back pressure (${pUnit}${study.machine?.pressureDisplay === 'hydraulic' ? ' hydraulic' : ''})`}
           yLabel="Recovery time range (s)"
           connect
@@ -1388,7 +1441,7 @@ export function GuidePanel({ ws, study, go, initialStudy, press }: { press: Pres
           <p className="muted">Skipped. The report will flag it.</p>
         ) : (
           <>
-            <MeasurementReview key={active} checks={checks} notes={current?.notes ?? ''} onNotes={(notes) => setMeta({ notes })}>
+            <MeasurementReview key={`measurements-${active}`} checks={checks} notes={current?.notes ?? ''} onNotes={(notes) => setMeta({ notes })}>
               <View study={study} ws={ws} go={go} />
             </MeasurementReview>
             <ProcessSettings key={active} study={study} k={active} onChange={setMeta} />
