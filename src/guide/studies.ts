@@ -33,27 +33,47 @@ export interface ViscosityPoint {
   drop: number | null
   /** Viscosity on the fitted curve at this speed. */
   fitted?: number
-  /** Peak pressure is within 5% of the press maximum, so the press could not hold speed. */
+  /** Peak pressure is at or above 90% of the press maximum, so the press may not hold speed. */
   pressureLimited?: boolean
 }
 
 export type ViscosityAxis = 'speed' | 'shear'
 
+/**
+ * How the level-off point is chosen.
+ * 'step': the first speed from which a +50% faster speed changes viscosity by less than the threshold.
+ * 'wr': Wareham & Ratzlaff (SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection
+ * Molding, eq. 11.5): the speed where the curve falls to min + 2.5% of (max − min) relative viscosity.
+ */
+export type ViscosityMethod = 'step' | 'wr'
+
 export interface ViscosityResult {
   points: ViscosityPoint[]
-  /** Horizontal axis used for sorting, fitting, and level-off: injection speed or effective shear rate (1/s). */
+  /** Horizontal axis used for display: injection speed or effective shear rate (1/s). */
   xAxis: ViscosityAxis
-  /** Slowest speed (or lowest shear rate when xAxis === 'shear') from which viscosity changes by less than the threshold. */
+  method: ViscosityMethod
+  /** Where viscosity levels off on the display axis (speed, or shear rate when xAxis === 'shear'). */
   flatFrom: number | null
-  /** When xAxis === 'shear', the corresponding injection speed (mm/s) at `flatFrom`, interpolated from usable points. */
+  /**
+   * Injection speed (mm/s) where viscosity levels off. The result is always worked out against
+   * injection speed, the setting on the press, so switching the display axis never changes it.
+   */
   flatSpeed: number | null
-  /** Viscosity = floor + k · x^(−m), when fitting is on and at least four usable points are in. */
+  /** Fitted curve on the display axis, when fitting is on and at least four usable points are in. */
   fit: PowerDecayFit | null
+  /** Whether the result came from the fitted curve (step method only) or the points. */
   basis: ResultBasis
+  /** Wareham & Ratzlaff target relative viscosity (method 'wr'). */
+  selectedViscosity: number | null
+  /** Slowest fill time is at least 10 s or 40 times the fastest, the range the W&R rule expects. */
+  wideRange: boolean
 }
 
 /** Standard relative x multiplier (+50%) used on the fitted curve so row spacing does not move the result. */
 export const FIT_SPEED_STEP = 1.5
+
+/** Peak pressure at or above this fraction of the press maximum counts as pressure-limited (Kulkarni p193). */
+export const PRESSURE_LIMIT_FRACTION = 0.9
 
 /** Slowest of `xs` from which every further step changes `values` by less than `threshold` (and doesn't trend upward). */
 function levelsOffFrom(xs: number[], values: number[], threshold: number): number | null {
@@ -82,21 +102,44 @@ function fittedFlatFrom(fit: PowerDecayFit, minX: number, maxX: number, threshol
   return Math.max(minX, Math.min(maxX, rounded))
 }
 
-/** Linearly interpolates injection speed at a target shear rate from sorted usable points. */
-function speedAtShear(points: ViscosityPoint[], shear: number): number | null {
+/** Linearly interpolates the effective shear rate at an injection speed from points sorted by speed. */
+function shearAtSpeed(points: ViscosityPoint[], speed: number): number | null {
   if (!points.length) return null
-  if (shear <= points[0].shearRate) return points[0].speed
+  if (speed <= points[0].speed) return points[0].shearRate
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]
     const b = points[i]
-    if (shear <= b.shearRate) {
-      const span = b.shearRate - a.shearRate
-      if (!(span > 0)) return b.speed
-      const t = (shear - a.shearRate) / span
-      return a.speed + t * (b.speed - a.speed)
+    if (speed <= b.speed) {
+      const span = b.speed - a.speed
+      if (!(span > 0)) return b.shearRate
+      return a.shearRate + ((speed - a.speed) / span) * (b.shearRate - a.shearRate)
     }
   }
-  return points.at(-1)!.speed
+  return points.at(-1)!.shearRate
+}
+
+/**
+ * Wareham & Ratzlaff: the speed where the measured curve (points sorted by speed) falls to the
+ * target viscosity, interpolated between points. When the curve crosses more than once (it rises
+ * again at the fastest speeds), the fastest crossing is used, as in Johnson's worksheet.
+ */
+function warehamRatzlaff(points: ViscosityPoint[]): { target: number; speed: number | null } | null {
+  if (points.length < 3) return null
+  const vs = points.map((p) => p.viscosity)
+  const max = Math.max(...vs)
+  const min = Math.min(...vs)
+  const target = min + 0.025 * (max - min)
+  let speed: number | null = null
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    if (a.viscosity > target && b.viscosity <= target) {
+      const t = (a.viscosity - target) / (a.viscosity - b.viscosity)
+      speed = a.speed + t * (b.speed - a.speed)
+    }
+  }
+  if (speed === null && points[0].viscosity <= target) speed = points[0].speed
+  return { target, speed: speed === null ? null : speed >= 10 ? Math.round(speed * 10) / 10 : Math.round(speed * 100) / 100 }
 }
 
 /** Default viscosity change, in percent, below which the curve counts as level. */
@@ -105,46 +148,45 @@ export const DEFAULT_FLAT_THRESHOLD = 10
 export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?: number): ViscosityResult {
   const threshold = (v.threshold ?? DEFAULT_FLAT_THRESHOLD) / 100
   const xAxis: ViscosityAxis = v.xAxis ?? 'speed'
-  const xOf = (p: { speed: number; shearRate: number }) => (xAxis === 'shear' ? p.shearRate : p.speed)
+  const method: ViscosityMethod = v.method ?? 'step'
   const raw = v.rows
     .flatMap((r, rowIndex) =>
       finite(r.speed) && finite(r.fillTime) && finite(r.pressure) && r.fillTime! > 0
         ? [{ rowIndex, speed: r.speed!, fillTime: r.fillTime!, shearRate: 1 / r.fillTime!, pressure: r.pressure! * v.ratio }]
         : [],
     )
-    .sort((a, b) => xOf(a) - xOf(b) || a.speed - b.speed)
+    .sort((a, b) => a.speed - b.speed || a.shearRate - b.shearRate)
   const points: ViscosityPoint[] = raw.map((r, i) => {
     const viscosity = r.pressure * r.fillTime
     const prev = i > 0 ? raw[i - 1].pressure * raw[i - 1].fillTime : null
-    const pressureLimited = maxPressure !== undefined && r.pressure >= 0.95 * maxPressure
+    const pressureLimited = maxPressure !== undefined && r.pressure >= PRESSURE_LIMIT_FRACTION * maxPressure
     return { ...r, viscosity, drop: prev === null ? null : (prev - viscosity) / prev, pressureLimited }
   })
   // Exclude pressure-limited points from the fit and level-off check when enough reliable points remain.
   const reliable = points.filter((p) => !p.pressureLimited)
   const active = reliable.length >= 3 ? reliable : points
-  const xs = active.map(xOf)
-  const fit = v.fit === false || new Set(xs).size < 4 ? null : fitPowerDecay(xs, active.map((p) => p.viscosity))
-  // Shear thinning means viscosity falls with speed / shear rate; anything else is not a curve to level off.
-  if (fit && fit.r2 >= MIN_FIT_R2 && fit.k > 0) {
-    const flatFrom = fittedFlatFrom(fit, xs[0], xs.at(-1)!, threshold)
-    return {
-      points: points.map((p) => ({ ...p, fitted: fit.predict(xOf(p)) })),
-      xAxis,
-      flatFrom,
-      flatSpeed: flatFrom === null ? null : xAxis === 'shear' ? speedAtShear(active, flatFrom) : flatFrom,
-      fit,
-      basis: 'fit',
-    }
+  const fillTimes = active.map((p) => p.fillTime)
+  const wideRange = fillTimes.length > 0 && (Math.max(...fillTimes) >= 10 || Math.max(...fillTimes) >= 40 * Math.min(...fillTimes))
+  const fitOn = (xs: number[]) => (v.fit === false || new Set(xs).size < 4 ? null : fitPowerDecay(xs, active.map((p) => p.viscosity)))
+  const speeds = active.map((p) => p.speed)
+  const speedFit = fitOn(speeds)
+  const shownFit = xAxis === 'shear' ? fitOn(active.map((p) => p.shearRate)) : speedFit
+  const shown = shownFit ? points.map((p) => ({ ...p, fitted: shownFit.predict(xAxis === 'shear' ? p.shearRate : p.speed) })) : points
+  const onAxis = (speed: number | null) => (speed === null ? null : xAxis === 'shear' ? shearAtSpeed(active, speed) : speed)
+  const base = { xAxis, method, fit: shownFit, wideRange }
+
+  if (method === 'wr') {
+    const wr = warehamRatzlaff(active)
+    const speed = wr?.speed ?? null
+    return { ...base, points: shown, flatSpeed: speed, flatFrom: onAxis(speed), basis: 'data', selectedViscosity: wr?.target ?? null }
   }
-  const flatFrom = levelsOffFrom(xs, active.map((p) => p.viscosity), threshold)
-  return {
-    points,
-    xAxis,
-    flatFrom,
-    flatSpeed: flatFrom === null ? null : xAxis === 'shear' ? speedAtShear(active, flatFrom) : flatFrom,
-    fit,
-    basis: 'data',
+  // Shear thinning means viscosity falls with speed; anything else is not a curve to level off.
+  if (speedFit && speedFit.r2 >= MIN_FIT_R2 && speedFit.k > 0) {
+    const speed = fittedFlatFrom(speedFit, speeds[0], speeds.at(-1)!, threshold)
+    return { ...base, points: shown, flatSpeed: speed, flatFrom: onAxis(speed), basis: 'fit', selectedViscosity: null }
   }
+  const speed = levelsOffFrom(speeds, active.map((p) => p.viscosity), threshold)
+  return { ...base, points: shown, flatSpeed: speed, flatFrom: onAxis(speed), basis: 'data', selectedViscosity: null }
 }
 
 // 2. Cavity balance --------------------------------------------------------------------------
@@ -155,30 +197,91 @@ export interface BalanceResult {
   /** Individual finite fill-only shot weights per cavity. */
   shotsPerCavity: number[][]
   shots: number
-  /** (heaviest − lightest) / heaviest × 100. */
+  /** Average of the cavity means. */
+  average: number | null
+  /**
+   * Each cavity's variation from the average, percent: (cavity − average) / average × 100, positive
+   * when the cavity fills more (Kulkarni p185, who writes it with the opposite sign).
+   */
+  variation: (number | null)[]
+  /** Spread between the heaviest and lightest cavity as a percent of the average: (heaviest − lightest) / average × 100. */
   imbalance: number | null
+  /** Largest |variation from average|, percent. */
+  maxVariation: number | null
   heaviest: number | null
   lightest: number | null
 }
 
-export function cavityBalance(b: NonNullable<Guide['balance']>, cavities: number): BalanceResult {
-  const shotsPerCavity = Array.from({ length: cavities }, (_, c) => b.rows.map((r) => r[c]).filter(finite))
-  const means = shotsPerCavity.map((v) => (v.length ? v.reduce((a, x) => a + x, 0) / v.length : null))
+const meanOf = (v: number[]) => v.reduce((a, x) => a + x, 0) / v.length
+
+/** Variation from average and spread for a set of cavity weights (null entries are cavities not weighed). */
+function balanceOf(means: (number | null)[]) {
   const known = means.flatMap((m, c) => (m === null ? [] : [{ m, c }]))
-  if (known.length < 2) return { means, shotsPerCavity, shots: 0, imbalance: null, heaviest: null, lightest: null }
+  if (known.length < 2) return null
+  const average = meanOf(known.map((k) => k.m))
+  if (!(average > 0)) return null
   const hi = known.reduce((a, x) => (x.m > a.m ? x : a))
   const lo = known.reduce((a, x) => (x.m < a.m ? x : a))
+  const variation = means.map((m) => (m === null ? null : ((m - average) / average) * 100))
   return {
-    means,
-    shotsPerCavity,
-    shots: b.rows.filter((r) => r.some(finite)).length,
-    imbalance: hi.m > 0 ? ((hi.m - lo.m) / hi.m) * 100 : null,
+    average,
+    variation,
+    imbalance: ((hi.m - lo.m) / average) * 100,
+    maxVariation: Math.max(...variation.filter((v): v is number => v !== null).map(Math.abs)),
     heaviest: hi.c,
     lightest: lo.c,
   }
 }
 
-/** Default allowable cavity imbalance, in percent. */
+export function cavityBalance(b: NonNullable<Guide['balance']>, cavities: number): BalanceResult {
+  const shotsPerCavity = Array.from({ length: cavities }, (_, c) => b.rows.map((r) => r[c]).filter(finite))
+  const means = shotsPerCavity.map((v) => (v.length ? meanOf(v) : null))
+  const bal = balanceOf(means)
+  if (!bal) return { means, shotsPerCavity, shots: 0, average: null, variation: means.map(() => null), imbalance: null, maxVariation: null, heaviest: null, lightest: null }
+  return { means, shotsPerCavity, shots: b.rows.filter((r) => r.some(finite)).length, ...bal }
+}
+
+export interface ShortShotLevel {
+  /** Approximate fill of the fullest cavity, percent. */
+  fill: number
+  imbalance: number
+  variation: (number | null)[]
+}
+
+export type ImbalanceCause = 'flow-channels' | 'venting-or-wall' | 'balanced' | null
+
+export interface ShortShotSeries {
+  levels: ShortShotLevel[]
+  /**
+   * Likely cause from the pattern (Kulkarni p184): imbalanced already at the smallest short shot
+   * points at runner and gate sizes; balanced early but not later points at venting or wall thickness.
+   */
+  cause: ImbalanceCause
+}
+
+/** Short-shot series plus the full (95–98%) shots, smallest fill first. Needs a level at or under 25% fill to judge the cause. */
+export function shortShotSeries(b: NonNullable<Guide['balance']>, cavities: number, allowable = b.allowable ?? DEFAULT_ALLOWABLE_IMBALANCE): ShortShotSeries {
+  const full = cavityBalance(b, cavities)
+  const levels: ShortShotLevel[] = (b.series ?? [])
+    .flatMap((r) => {
+      if (!finite(r.fill)) return []
+      const bal = balanceOf(Array.from({ length: cavities }, (_, c) => (finite(r.weights[c]) ? r.weights[c]! : null)))
+      return bal ? [{ fill: r.fill!, imbalance: bal.imbalance, variation: bal.variation }] : []
+    })
+    .sort((x, y) => x.fill - y.fill)
+  if (full.imbalance !== null) levels.push({ fill: 97, imbalance: full.imbalance, variation: full.variation })
+  const early = levels.find((l) => l.fill <= 25)
+  const late = levels.filter((l) => l.fill >= 40)
+  let cause: ImbalanceCause = null
+  if (early && late.length) {
+    if (early.imbalance > allowable) cause = 'flow-channels'
+    else if (late.some((l) => l.imbalance > allowable)) cause = 'venting-or-wall'
+    else cause = 'balanced'
+  }
+  return { levels, cause }
+}
+
+/** Default allowable cavity imbalance (spread as a percent of the average), in percent. Johnson p257: fill-only weights within 5% of each other. */
 export const DEFAULT_ALLOWABLE_IMBALANCE = 5
 
 /** Good within the allowable imbalance, poor beyond twice it. */
@@ -208,40 +311,61 @@ export function pressureDrop(p: NonNullable<Guide['pressureDrop']>, maxPressure:
 
 // 4. Gate seal -------------------------------------------------------------------------------
 
-export interface GateSealResult {
+export interface GateSealCavity {
+  /** 0-based cavity index. */
+  cavity: number
   points: { time: number; weight: number }[]
-  /** First hold time after which the weight stays within the tolerance of its maximum. */
   sealTime: number | null
-  /** Seal time plus a margin of 10% (at least 0.5 s). */
-  suggested: number | null
-  /** The weight was still rising at the longest hold time tested. */
   stillRising: boolean
-  /** Gate freeze-off curve, when fitting is on and at least four hold times are in. */
+  predicted: number | null
+  basis: ResultBasis
+  fit: FreezeFit | null
+}
+
+export interface GateSealResult {
+  /** Points of the governing cavity (the one that seals last). */
+  points: { time: number; weight: number }[]
+  /** First hold time after which the weight stays within the tolerance of its maximum (latest across cavities). */
+  sealTime: number | null
+  /** Seal time plus a margin: 10% of it, at least 1 s (Kulkarni p205; Johnson p264). */
+  suggested: number | null
+  /** The weight was still rising at the longest hold time tested (in any cavity). */
+  stillRising: boolean
+  /** Gate freeze-off curve of the governing cavity, when fitting is on and at least four hold times are in. */
   fit: FreezeFit | null
   basis: ResultBasis
   /** Seal time the fit predicts beyond the longest hold time tested. */
   predicted: number | null
+  /** Each weighed cavity's own result, in cavity order. One entry for a single-cavity study. */
+  cavities: GateSealCavity[]
+  /** Index into `cavities` of the cavity the result comes from. */
+  governing: number
 }
 
 /** Default weight change, in percent of the maximum, within which the gate counts as sealed. */
 export const DEFAULT_SEAL_TOLERANCE = 0.1
 
-export function gateSeal(g: NonNullable<Guide['gateSeal']>): GateSealResult {
-  const points = g.rows
-    .filter((r) => finite(r.time) && finite(r.weight))
-    .map((r) => ({ time: r.time!, weight: r.weight! }))
-    .sort((a, b) => a.time - b.time)
-  const none = { sealTime: null, suggested: null, stillRising: false, fit: null, basis: 'data' as const, predicted: null }
-  if (points.length < 3) return { points, ...none }
+/** Smallest margin added to the seal time, seconds (Kulkarni p205: about 1 s; Johnson p264: ½–2 s). */
+export const MIN_SEAL_MARGIN = 1
+
+/** Weights of one cavity from a gate seal row: `weight` is cavity 1, `others[i]` cavity i + 2. */
+export function gateSealWeight(r: { weight: number | null; others?: (number | null)[] }, cavity: number): number | null {
+  return cavity === 0 ? r.weight : (r.others?.[cavity - 1] ?? null)
+}
+
+const withSealMargin = (t: number) => upToTenth(t + Math.max(MIN_SEAL_MARGIN, t * 0.1))
+
+function gateSealCavity(points: { time: number; weight: number }[], g: NonNullable<Guide['gateSeal']>, cavity: number): GateSealCavity {
+  const none = { cavity, points, sealTime: null, stillRising: false, predicted: null, basis: 'data' as const, fit: null }
+  if (points.length < 3) return none
   const fraction = (g.tolerance ?? DEFAULT_SEAL_TOLERANCE) / 100
-  const withMargin = (t: number) => upToTenth(t + Math.max(0.5, t * 0.1))
   const fit = g.fit === false || new Set(points.map((p) => p.time)).size < 4 ? null : fitGateFreeze(points.map((p) => p.time), points.map((p) => p.weight))
   if (fit && fit.r2 >= MIN_FIT_R2 && fit.c > 0) {
     // Sealed once the fitted weight is within the tolerance of the sealed weight.
     const t = upToTenth(Math.max(points[0].time, freezeWithin(fit, fit.sealed * fraction)))
     const last = points.at(-1)!.time
-    if (t > last) return { points, ...none, stillRising: true, fit, basis: 'fit', predicted: t }
-    return { points, sealTime: t, suggested: withMargin(t), stillRising: false, fit, basis: 'fit', predicted: null }
+    if (t > last) return { ...none, stillRising: true, fit, basis: 'fit', predicted: t }
+    return { ...none, sealTime: t, fit, basis: 'fit' }
   }
   const max = Math.max(...points.map((p) => p.weight))
   const tol = max * fraction
@@ -252,9 +376,37 @@ export function gateSeal(g: NonNullable<Guide['gateSeal']>): GateSealResult {
   let idx = end
   while (idx > 0 && points[idx - 1].weight >= max - tol) idx--
   const stillRising = idx === n - 1 && points[n - 1].weight - points[n - 2].weight > tol
-  if (stillRising) return { points, ...none, stillRising, fit }
-  const sealTime = points[idx].time
-  return { points, ...none, sealTime, suggested: withMargin(sealTime), fit }
+  if (stillRising) return { ...none, stillRising, fit }
+  return { ...none, sealTime: points[idx].time, fit }
+}
+
+export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): GateSealResult {
+  const cavities: GateSealCavity[] = []
+  for (let c = 0; c < Math.max(1, cavityCount); c++) {
+    const points = g.rows
+      .flatMap((r) => {
+        const w = gateSealWeight(r, c)
+        return finite(r.time) && finite(w) ? [{ time: r.time!, weight: w }] : []
+      })
+      .sort((a, b) => a.time - b.time)
+    if (c === 0 || points.length) cavities.push(gateSealCavity(points, g, c))
+  }
+  // The cavity that seals last sets the hold time; one still rising beats any that sealed.
+  const ready = cavities.filter((c) => c.points.length >= 3)
+  const rank = (c: GateSealCavity) => (c.stillRising ? 1e9 + (c.predicted ?? 0) : (c.sealTime ?? -1))
+  const pick = ready.length ? ready.reduce((a, c) => (rank(c) > rank(a) ? c : a)) : cavities[0]
+  const governing = cavities.indexOf(pick)
+  return {
+    points: pick.points,
+    sealTime: pick.stillRising ? null : pick.sealTime,
+    suggested: !pick.stillRising && pick.sealTime !== null ? withSealMargin(pick.sealTime) : null,
+    stillRising: pick.stillRising,
+    fit: pick.fit,
+    basis: pick.basis,
+    predicted: pick.predicted,
+    cavities,
+    governing,
+  }
 }
 
 // 5. Cooling time ----------------------------------------------------------------------------
@@ -397,7 +549,7 @@ export function guideStatus(guide: Guide | undefined, key: GuideKey, cavities: n
     case 'pressureDrop':
       return pressureDrop(guide!.pressureDrop!, maxPressure).segments.length >= 2 ? 'done' : 'open'
     case 'gateSeal':
-      return gateSeal(guide!.gateSeal!).points.length >= 3 ? 'done' : 'open'
+      return gateSeal(guide!.gateSeal!, cavities).points.length >= 3 ? 'done' : 'open'
     case 'cooling':
       return coolingTime(guide!.cooling!).points.length >= 3 ? 'done' : 'open'
     case 'window':

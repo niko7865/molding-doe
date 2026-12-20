@@ -40,7 +40,8 @@ describe('process settings', () => {
       window: { temperature: 'melt', rows: [] },
     })
     expect(previousWithSettings(s, 'balance')).toBe('viscosity')
-    expect(previousWithSettings(s, 'window')).toBe('gateSeal')
+    expect(previousWithSettings(s, 'window')).toBe('viscosity')
+    expect(previousWithSettings(s, 'cooling')).toBe('gateSeal')
     expect(previousWithSettings(s, 'viscosity')).toBeUndefined()
     const copy = copiedSettings(s, 'gateSeal', 'window')
     expect(copy.settings).toBeUndefined()
@@ -69,14 +70,14 @@ describe('process settings', () => {
   it('line up across studies in the report and the Excel sheet', () => {
     const s = demoStudy()
     const t = settingsTable(s)
-    expect(t.studies).toEqual(['viscosity', 'balance', 'pressureDrop', 'gateSeal', 'cooling', 'window'])
+    expect(t.studies).toEqual(['viscosity', 'balance', 'pressureDrop', 'window', 'gateSeal', 'cooling'])
     const melt = t.rows.find((r) => r.label.startsWith('Melt'))!
-    expect(melt.values[5]).toBe('varied')
+    expect(melt.values[3]).toBe('varied')
     expect(t.rows.map((r) => r.label)).toContain('Hot runner tip')
     const sheet = settingsSheet(s)
-    expect(sheet[0]).toEqual(['Setting', 'Unit', 'Viscosity curve', 'Cavity balance', 'Pressure drop', 'Gate seal', 'Cooling time', 'Process window'])
-    expect(sheet.find((r) => r[0] === 'Melt temperature, measured')).toEqual(['Melt temperature, measured', '°F', 460, 460, 460, 460, 465, 'varied'])
-    expect(sheet.find((r) => r[0] === 'Hold pressure')).toEqual(['Hold pressure', 'psi', null, null, 8000, 8000, 8000, 'varied'])
+    expect(sheet[0]).toEqual(['Setting', 'Unit', 'Viscosity curve', 'Cavity balance', 'Pressure drop', 'Process window', 'Gate seal', 'Cooling time'])
+    expect(sheet.find((r) => r[0] === 'Melt temperature, measured')).toEqual(['Melt temperature, measured', '°F', 460, 460, 460, 'varied', 460, 465])
+    expect(sheet.find((r) => r[0] === 'Hold pressure')).toEqual(['Hold pressure', 'psi', null, null, 8000, 'varied', 8000, 8000])
     // The demo stays inside its own datasheet and within 20 °F of the viscosity curve.
     expect(checkSettings(s)).toEqual([])
   })

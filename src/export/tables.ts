@@ -1,5 +1,5 @@
 import { GUIDE_STUDIES, maxPressure } from '../guide/info'
-import { cavityBalance, coolingTime, gateSeal, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
+import { cavityBalance, coolingTime, gateSealWeight, pressureDrop, processWindow, viscosityCurve } from '../guide/studies'
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
 import { toDisplay, unitLabel } from '../study/units'
@@ -141,6 +141,13 @@ export function guideSheets(study: Study): Sheet[] {
             ...Array.from({ length: study.cavities }, (_, c) => (row[c] === null || row[c] === undefined ? null : clean(toDisplay(row[c]!, 'mass', u)))),
           ]),
           ['Mean', ...r.means.map((m) => (m === null ? null : clean(toDisplay(m, 'mass', u))))],
+          ['Variation from average (%)', ...r.variation.map((v) => (v === null ? null : clean(v)))],
+          ...(g.balance.series ?? [])
+            .filter((row) => row.fill !== null && row.weights.some((v) => v !== null))
+            .map((row): Cell[] => [
+              `Short shot ${row.fill}%`,
+              ...Array.from({ length: study.cavities }, (_, c) => (row.weights[c] === null || row.weights[c] === undefined ? null : clean(toDisplay(row.weights[c]!, 'mass', u)))),
+            ]),
         ],
       })
     }
@@ -160,13 +167,20 @@ export function guideSheets(study: Study): Sheet[] {
   }
 
   if (g.gateSeal && !g.gateSeal.skipped) {
-    const r = gateSeal(g.gateSeal)
-    if (r.points.length) {
+    const gs = g.gateSeal
+    const n = study.cavities
+    const rows = gs.rows.filter((r) => r.time !== null && Array.from({ length: n }, (_, c) => gateSealWeight(r, c)).some((w) => w !== null))
+    if (rows.length) {
       out.push({
         name: 'Gate seal',
         rows: [
-          ['Hold time (s)', withUnit('Part weight', mUnit)],
-          ...r.points.map((p): Cell[] => [clean(p.time), clean(toDisplay(p.weight, 'mass', u))]),
+          ['Hold time (s)', ...Array.from({ length: n }, (_, c) => withUnit(n > 1 ? `Cavity ${c + 1} weight` : 'Part weight', mUnit))],
+          ...[...rows]
+            .sort((a, b) => a.time! - b.time!)
+            .map((r): Cell[] => [clean(r.time!), ...Array.from({ length: n }, (_, c) => {
+              const w = gateSealWeight(r, c)
+              return w === null ? '' : clean(toDisplay(w, 'mass', u))
+            })]),
         ],
       })
     }

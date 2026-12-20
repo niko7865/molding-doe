@@ -25,7 +25,7 @@ export interface MergeResult {
 
 export class MergeError extends Error {}
 
-const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'fit', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
+const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'fit', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
 
 function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
   if (a == null && b == null) return true
@@ -36,7 +36,8 @@ function sameNum(a: number | null | undefined, b: number | null | undefined): bo
 function rowHasData(r: unknown): boolean {
   if (Array.isArray(r)) return r.some((v) => v !== null && v !== undefined)
   if (typeof r !== 'object' || r === null) return false
-  if ('weight' in r) return r.weight !== null
+  if ('weight' in r) return r.weight !== null || rowHasData((r as { others?: unknown }).others ?? [])
+  if ('weights' in r) return rowHasData(r.weights)
   if ('value' in r) return r.value !== null
   if ('pressure' in r) return r.pressure !== null
   if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
@@ -56,7 +57,9 @@ function sameRow(a: unknown, b: unknown): boolean {
   for (const k of keys) {
     const va = ra[k] ?? null
     const vb = rb[k] ?? null
-    if (typeof va === 'number' || typeof vb === 'number') {
+    if (Array.isArray(va) || Array.isArray(vb)) {
+      if (!sameRow(va ?? [], vb ?? [])) return false
+    } else if (typeof va === 'number' || typeof vb === 'number') {
       if (!sameNum(va as number | null, vb as number | null)) return false
     } else if (va !== vb) {
       return false
@@ -92,6 +95,7 @@ function hasGuideData(entry: Guide[GuideKey] | undefined): boolean {
   if (entry.notes?.trim()) return true
   if (entry.settings && Object.keys(entry.settings).length > 0) return true
   if (entry.customSettings?.some((c) => c.value !== undefined)) return true
+  if ('series' in entry && Array.isArray(entry.series) && entry.series.some(rowHasData)) return true
   if ('rows' in entry && Array.isArray(entry.rows)) return entry.rows.some(rowHasData)
   return false
 }
@@ -148,15 +152,18 @@ function mergeGuideEntry(
     conflicts.push({ field: 'guide', studyKey: key, part: 'customSettings', mine: myEntry, theirs: theirEntry })
   }
 
-  const myRows = (mine.rows as unknown[] | undefined) ?? []
-  const theirRows = (theirs.rows as unknown[] | undefined) ?? []
-  const myHasRows = myRows.some(rowHasData)
-  const theirHasRows = theirRows.some(rowHasData)
-  if (!myHasRows && theirHasRows) {
-    next.rows = theirs.rows
-    filled++
-  } else if (myHasRows && theirHasRows && !sameRows(myRows, theirRows)) {
-    conflicts.push({ field: 'guide', studyKey: key, part: 'rows', mine: myEntry, theirs: theirEntry })
+  // Study rows, and the cavity balance's optional short-shot series, merge as whole tables.
+  for (const part of ['rows', 'series'] as const) {
+    const myRows = (mine[part] as unknown[] | undefined) ?? []
+    const theirRows = (theirs[part] as unknown[] | undefined) ?? []
+    const myHasRows = myRows.some(rowHasData)
+    const theirHasRows = theirRows.some(rowHasData)
+    if (!myHasRows && theirHasRows) {
+      next[part] = theirs[part]
+      filled++
+    } else if (myHasRows && theirHasRows && !sameRows(myRows, theirRows)) {
+      conflicts.push({ field: 'guide', studyKey: key, part: 'rows', mine: myEntry, theirs: theirEntry })
+    }
   }
 
   let optionConflict = false
@@ -322,6 +329,7 @@ export function resolveConflict(study: Study, conflict: Conflict, pick: 'mine' |
         break
       case 'rows':
         current.rows = theirs.rows
+        if (theirs.series !== undefined) current.series = theirs.series
         break
       case 'customSettings':
         current.customSettings = theirs.customSettings

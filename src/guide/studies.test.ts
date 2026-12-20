@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balanceVerdict, cavityBalance, coolingTime, gateSeal, guideStatus, pressureDrop, processWindow, viscosityCurve } from './studies'
+import { balanceVerdict, cavityBalance, coolingTime, gateSeal, guideStatus, pressureDrop, processWindow, shortShotSeries, viscosityCurve } from './studies'
 
 describe('viscosity curve', () => {
   it('computes relative viscosity and finds where it levels off', () => {
@@ -69,7 +69,7 @@ describe('viscosity curve', () => {
     expect(r.flatFrom).toBeNull()
   })
 
-  it('fits and evaluates level-off against effective shear rate (1/fillTime) when xAxis is shear', () => {
+  it('draws the shear-rate fit but works the level-off out against speed, so the axis never changes the result', () => {
     // Exact power law in shear rate s = 1 / fillTime: viscosity = 500 + 240 · s^−1.2.
     const fillTimes = [4, 2, 1, 0.67, 0.5, 0.4]
     const speeds = [10, 20, 40, 60, 80, 100]
@@ -79,15 +79,46 @@ describe('viscosity curve', () => {
       return { speed: speeds[i], fillTime: ft, pressure: visc / ft }
     })
     const r = viscosityCurve({ ratio: 1, xAxis: 'shear', rows })
+    const bySpeed = viscosityCurve({ ratio: 1, rows })
     expect(r.xAxis).toBe('shear')
-    expect(r.basis).toBe('fit')
     expect(r.fit!.floor).toBeCloseTo(500, 3)
     expect(r.fit!.m).toBeCloseTo(1.2, 4)
     expect(r.fit!.r2).toBeCloseTo(1, 9)
-    expect(r.flatFrom).toBeCloseTo(1.3, 5)
-    // Interpolates the corresponding injection speed at the shear-rate level-off.
-    expect(r.flatSpeed).toBeGreaterThan(50)
-    expect(r.flatSpeed).toBeLessThan(60)
+    expect(bySpeed.flatSpeed).not.toBeNull()
+    expect(r.flatSpeed).toBe(bySpeed.flatSpeed)
+    expect(r.basis).toBe(bySpeed.basis)
+    // The shear-rate marker is the shear rate interpolated at that speed.
+    const i = rows.findIndex((x) => x.speed >= r.flatSpeed!)
+    expect(r.flatFrom!).toBeGreaterThanOrEqual(1 / fillTimes[i - 1])
+    expect(r.flatFrom!).toBeLessThanOrEqual(1 / fillTimes[i])
+  })
+
+  // Kulkarni, Robust Process Development and Scientific Molding, Table 8.1 (p171): in/s, s, hydraulic psi, IR 10.5.
+  const KULKARNI_8_1 = [
+    [0.2, 5.75, 735], [0.5, 2.37, 805], [1, 1.28, 963], [1.5, 0.87, 1112], [2, 0.68, 1240], [2.5, 0.57, 1339],
+    [3, 0.5, 1427], [3.5, 0.44, 1504], [4, 0.41, 1588], [4.5, 0.38, 1663], [5, 0.36, 1669],
+  ].map(([inS, ft, psi]) => ({ speed: inS * 25.4, fillTime: ft, pressure: psi / 14.503773773 }))
+
+  it('gives the same level-off speed on either axis for Kulkarni Table 8.1', () => {
+    for (const fit of [true, false]) {
+      const a = viscosityCurve({ ratio: 10.5, fit, rows: KULKARNI_8_1 })
+      const b = viscosityCurve({ ratio: 10.5, fit, xAxis: 'shear', rows: KULKARNI_8_1 })
+      expect(a.flatSpeed).not.toBeNull()
+      expect(b.flatSpeed).toBe(a.flatSpeed)
+    }
+  })
+
+  it('picks the Wareham & Ratzlaff speed from Johnson Figure 11.5 (5.1 in/s)', () => {
+    // Johnson, Practical Statistical Methods for Injection Molding, Figure 11.5 (p261): in/s, s, transfer psi.
+    const rows = [
+      [11.8, 0.21, 13600], [7.87, 0.3, 12320], [5.25, 0.44, 10650], [3.5, 0.65, 9500], [2.34, 0.98, 8450], [1.56, 1.41, 7850],
+      [1.04, 2.25, 7120], [0.69, 3.22, 6610], [0.46, 4.5, 6350], [0.31, 7.54, 6550], [0.21, 11.24, 7220],
+    ].map(([inS, ft, psi]) => ({ speed: inS * 25.4, fillTime: ft, pressure: psi / 14.503773773 }))
+    const r = viscosityCurve({ ratio: 1, method: 'wr', rows })
+    expect(r.method).toBe('wr')
+    expect(r.wideRange).toBe(true)
+    expect(r.flatSpeed! / 25.4).toBeCloseTo(5.1, 1)
+    expect(r.selectedViscosity! * 14.503773773).toBeCloseTo(2856 + 0.025 * (81153 - 2856), -1)
   })
 
   it('tracks distinct rowIndex values when duplicate speed and fillTime rows are present', () => {
@@ -110,15 +141,36 @@ describe('viscosity curve', () => {
 })
 
 describe('cavity balance', () => {
-  it('reports imbalance against the heaviest cavity', () => {
+  it('reports the spread as a percent of the average cavity weight', () => {
     const r = cavityBalance({ rows: [[10, 9.5, null], [10, 9.3, null]] }, 3)
     expect(r.means).toEqual([10, 9.4, null])
-    expect(r.imbalance).toBeCloseTo(6, 9)
+    expect(r.average).toBeCloseTo(9.7, 9)
+    expect(r.imbalance).toBeCloseTo((0.6 / 9.7) * 100, 9)
     expect(r.heaviest).toBe(0)
     expect(r.lightest).toBe(1)
     expect(balanceVerdict(r.imbalance!)).toBe('watch')
     expect(balanceVerdict(r.imbalance!, 8)).toBe('good')
     expect(balanceVerdict(r.imbalance!, 2)).toBe('poor')
+  })
+
+  it('matches Kulkarni Table 8.3 variation from average (heavier cavities positive)', () => {
+    const r = cavityBalance({ rows: [[5.154, 5.634, 5.468, 5.446]] }, 4)
+    expect(r.average).toBeCloseTo(5.4255, 4)
+    expect(r.variation.map((v) => Number(v!.toFixed(2)))).toEqual([-5.0, 3.84, 0.78, 0.38])
+    expect(r.maxVariation).toBeCloseTo(5.0, 1)
+    expect(r.imbalance).toBeCloseTo(((5.634 - 5.154) / 5.4255) * 100, 3)
+  })
+
+  it('reads a short-shot series to tell flow-channel from in-cavity imbalance', () => {
+    const full = [[10, 9.2]]
+    const runner = shortShotSeries({ rows: full, series: [{ fill: 10, weights: [1.1, 0.9] }, { fill: 50, weights: [5.3, 4.7] }] }, 2)
+    expect(runner.levels.map((l) => l.fill)).toEqual([10, 50, 97])
+    expect(runner.cause).toBe('flow-channels')
+    const vents = shortShotSeries({ rows: full, series: [{ fill: 10, weights: [1, 1] }, { fill: 50, weights: [5.2, 4.8] }] }, 2)
+    expect(vents.cause).toBe('venting-or-wall')
+    const even = shortShotSeries({ rows: [[10, 9.9]], series: [{ fill: 10, weights: [1, 1] }] }, 2)
+    expect(even.cause).toBe('balanced')
+    expect(shortShotSeries({ rows: full }, 2).cause).toBe(null)
   })
 })
 
@@ -140,11 +192,31 @@ describe('pressure drop', () => {
 })
 
 describe('gate seal', () => {
+  it('reads Kulkarni Table 8.6 as sealed at 6 s with about 1 s added (p205)', () => {
+    const rows = [12.98, 13.26, 13.84, 14.06, 14.12, 14.23, 14.23, 14.23].map((weight, i) => ({ time: i + 1, weight }))
+    const r = gateSeal({ rows, fit: false })
+    expect(r.sealTime).toBe(6)
+    expect(r.suggested).toBe(7)
+  })
+
+  it('takes the hold time from the cavity that seals last and keeps each cavity\'s result', () => {
+    const c1 = [30.1, 30.6, 30.9, 31.0, 31.01, 31.005, 31.01, 31.01]
+    const c2 = [29.5, 30.0, 30.4, 30.7, 30.9, 31.0, 31.0, 31.0]
+    const rows = c1.map((w, i) => ({ time: i + 1, weight: w, others: [c2[i]] }))
+    const r = gateSeal({ rows, fit: false }, 2)
+    expect(r.cavities.map((c) => c.sealTime)).toEqual([4, 6])
+    expect(r.governing).toBe(1)
+    expect(r.sealTime).toBe(6)
+    expect(r.suggested).toBe(7)
+    // Older single-weight files still read as one cavity.
+    expect(gateSeal({ rows: rows.map(({ time, weight }) => ({ time, weight })), fit: false }, 2).cavities).toHaveLength(1)
+  })
+
   const rows7 = [1, 2, 3, 4, 5, 6, 7].map((t, i) => ({ time: t, weight: [30.1, 30.6, 30.9, 31.0, 31.01, 31.005, 31.01][i] }))
   it('finds the hold time where weight stops rising and adds a margin', () => {
     const r = gateSeal({ rows: rows7, fit: false })
     expect(r.sealTime).toBe(4)
-    expect(r.suggested).toBeCloseTo(4.5, 9)
+    expect(r.suggested).toBeCloseTo(5, 9)
     expect(r.stillRising).toBe(false)
     expect(r.basis).toBe('data')
   })
@@ -164,7 +236,7 @@ describe('gate seal', () => {
     expect(r.fit!.sealed).toBeCloseTo(31.015, 2)
     expect(r.sealTime!).toBeGreaterThan(3.5)
     expect(r.sealTime!).toBeLessThan(4.5)
-    expect(r.suggested).toBeCloseTo(r.sealTime! + 0.5, 9)
+    expect(r.suggested).toBeCloseTo(Math.ceil((r.sealTime! + 1) * 10 - 1e-9) / 10, 9)
   })
 
   it('reports a fitted seal time beyond the range tested as still rising', () => {

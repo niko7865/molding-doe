@@ -68,4 +68,39 @@ describe('checkPressSizing', () => {
     expect(checkPressSizing({ ...s, machine: { name: 'P1', clampForce: fromDisplay(25, 'force', 'imperial') } }).clamp?.verdict).toBe('over')
     expect(checkPressSizing({ ...s, machine: { name: 'P1', clampForce: fromDisplay(50, 'force', 'imperial') } }).clamp?.verdict).toBe('ok')
   })
+
+  it('converts hydraulic hold pressure with the intensification ratio before the clamp estimate', () => {
+    const s = {
+      ...createStudy('hydraulic'),
+      doe: true,
+      projectedArea: fromDisplay(10, 'area', 'imperial'),
+      machine: { name: 'P2', pressureDisplay: 'hydraulic' as const, intensificationRatio: 10, clampForce: fromDisplay(35, 'force', 'imperial') },
+      factors: [{ ...factorFromPreset('hold_pressure'), low: fromDisplay(400, 'pressure', 'imperial'), high: fromDisplay(600, 'pressure', 'imperial') }],
+    }
+    const res = checkPressSizing(s)
+    expect(res.clamp?.displayedPressure).toBeCloseTo(fromDisplay(600, 'pressure', 'imperial'), 6)
+    expect(res.clamp?.pressure).toBeCloseTo(fromDisplay(6000, 'pressure', 'imperial'), 6)
+    expect(res.clamp?.requiredForce).toBeCloseTo(fromDisplay(30, 'force', 'imperial'), 4)
+    const noRatio = checkPressSizing({ ...s, machine: { ...s.machine, intensificationRatio: undefined } })
+    expect(noRatio.clamp).toBeUndefined()
+    expect(noRatio.needsRatio).toBe(true)
+  })
+
+  it('applies the ratio in the DOE clamp check but compares setpoints with the displayed max', () => {
+    const hold = factorFromPreset('hold_pressure')
+    const machine = { name: 'P2', pressureDisplay: 'hydraulic' as const, intensificationRatio: 10, maxInjectionPressure: fromDisplay(2000, 'pressure', 'imperial'), clampForce: fromDisplay(25, 'force', 'imperial') }
+    const v = checkMachineLimits([hold], { [hold.id]: fromDisplay(600, 'pressure', 'imperial') }, machine, fromDisplay(10, 'area', 'imperial'))
+    expect(v.map((x) => x.limitName)).toEqual(['clampForce'])
+    expect(v[0].value).toBeCloseTo(fromDisplay(30, 'force', 'imperial'), 4)
+  })
+})
+
+describe('maxPressure', () => {
+  it('turns a hydraulic max into plastic pressure, and is unknown without a ratio', async () => {
+    const { maxPressure } = await import('../guide/info')
+    const base = createStudy('max')
+    expect(maxPressure({ ...base, machine: { name: 'P', maxInjectionPressure: 1500 } })).toBe(1500)
+    expect(maxPressure({ ...base, machine: { name: 'P', pressureDisplay: 'hydraulic', intensificationRatio: 10, maxInjectionPressure: 150 } })).toBe(1500)
+    expect(maxPressure({ ...base, machine: { name: 'P', pressureDisplay: 'hydraulic', maxInjectionPressure: 150 } })).toBeUndefined()
+  })
 })

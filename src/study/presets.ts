@@ -1,4 +1,4 @@
-import { doeEnabled, newId, type Factor, type MachineProfile, type Study } from './schema'
+import { doeEnabled, newId, plasticPressureFactor, type Factor, type MachineLimit, type MachineProfile, type Study } from './schema'
 import type { Quantity } from './units'
 
 export interface FactorPreset {
@@ -10,7 +10,7 @@ export interface FactorPreset {
   high: number
   hardToChange: boolean
   /** The machine limit this factor is checked against, if any. */
-  limit?: keyof Omit<MachineProfile, 'name'>
+  limit?: MachineLimit
 }
 
 export const FACTOR_PRESETS: FactorPreset[] = [
@@ -43,7 +43,7 @@ export interface LimitViolation {
   factorName: string
   value: number
   limit: number
-  limitName: keyof Omit<MachineProfile, 'name'>
+  limitName: MachineLimit
 }
 
 /** 1 bar = 10 N/cm² = 0.01 kN/cm². */
@@ -51,7 +51,11 @@ export function clampForceRequired(projectedAreaCm2: number, pressureBar: number
   return projectedAreaCm2 * pressureBar * 0.01
 }
 
-/** Setpoints that exceed the press's limits. Factors without a preset limit are not checked. */
+/**
+ * Setpoints that exceed the press's limits. Factors without a preset limit are not checked.
+ * Pressure setpoints are compared with the max pressure as the press shows them; the clamp check
+ * converts hold pressure to plastic pressure first and is skipped on a hydraulic press with no ratio.
+ */
 export function checkMachineLimits(
   factors: Factor[],
   settings: Record<string, number>,
@@ -67,8 +71,9 @@ export function checkMachineLimits(
     if (limitName && limit !== undefined && value !== undefined && value > limit) {
       out.push({ factorId: f.id, factorName: f.name, value, limit, limitName })
     }
-    if (f.preset === 'hold_pressure' && projectedArea && machine.clampForce !== undefined && value !== undefined) {
-      const needed = clampForceRequired(projectedArea, value)
+    const toPlastic = plasticPressureFactor(machine)
+    if (f.preset === 'hold_pressure' && projectedArea && machine.clampForce !== undefined && value !== undefined && toPlastic !== null) {
+      const needed = clampForceRequired(projectedArea, value * toPlastic)
       if (needed > machine.clampForce) {
         out.push({ factorId: f.id, factorName: f.name, value: needed, limit: machine.clampForce, limitName: 'clampForce' })
       }
@@ -89,19 +94,25 @@ export interface PressSizingResult {
   }
   clamp?: {
     projectedArea: number
+    /** Plastic pressure used for the estimate, bar. */
     pressure: number
+    /** The hold pressure as the press shows it, when that differs from plastic pressure. */
+    displayedPressure?: number
     pressureSource: 'max DOE hold pressure' | 'max process window hold pressure' | 'recorded hold pressure' | 'typical 5,000 psi cavity pressure'
     requiredForce: number
     clampForce: number
     usage: number
     verdict: ClampVerdict
   }
+  /** The press shows hydraulic pressure but has no intensification ratio, so clamp force can't be estimated. */
+  needsRatio?: boolean
 }
 
 /** Nominal 5,000 psi (~345 bar) cavity pressure used when no hold pressure has been set yet. */
 const DEFAULT_CAVITY_PRESSURE_BAR = 345
 
-function peakHoldPressure(study: Study): { pressure: number; source: NonNullable<PressSizingResult['clamp']>['pressureSource'] } {
+/** Peak hold pressure as the press shows it (the default is already a plastic pressure; see `plastic`). */
+function peakHoldPressure(study: Study): { pressure: number; plastic?: boolean; source: NonNullable<PressSizingResult['clamp']>['pressureSource'] } {
   if (doeEnabled(study)) {
     const holdFactors = study.factors.filter((f) => f.preset === 'hold_pressure')
     if (holdFactors.length) {
@@ -126,7 +137,7 @@ function peakHoldPressure(study: Study): { pressure: number; source: NonNullable
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)
   if (recorded.length) return { pressure: Math.max(...recorded), source: 'recorded hold pressure' }
 
-  return { pressure: DEFAULT_CAVITY_PRESSURE_BAR, source: 'typical 5,000 psi cavity pressure' }
+  return { pressure: DEFAULT_CAVITY_PRESSURE_BAR, plastic: true, source: 'typical 5,000 psi cavity pressure' }
 }
 
 /** Checks shot volume (20–80% barrel capacity) and clamp tonnage (projected area × peak pressure) against the press. */
@@ -140,13 +151,21 @@ export function checkPressSizing(study: Study): PressSizingResult {
     out.shot = { shotVolume: study.shotVolume, maxShotVolume: m.maxShotVolume, usage, verdict }
   }
   if (study.projectedArea && m.clampForce) {
-    const { pressure, source } = peakHoldPressure(study)
+    const peak = peakHoldPressure(study)
+    const factor = peak.plastic ? 1 : plasticPressureFactor(m)
+    if (factor === null) {
+      out.needsRatio = true
+      return out
+    }
+    const pressure = peak.pressure * factor
+    const source = peak.source
     const requiredForce = clampForceRequired(study.projectedArea, pressure)
     const usage = requiredForce / m.clampForce
     const verdict: ClampVerdict = usage > 1 ? 'over' : usage >= 0.85 ? 'tight' : 'ok'
     out.clamp = {
       projectedArea: study.projectedArea,
       pressure,
+      ...(factor !== 1 ? { displayedPressure: peak.pressure } : {}),
       pressureSource: source,
       requiredForce,
       clampForce: m.clampForce,

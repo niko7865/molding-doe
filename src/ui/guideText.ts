@@ -15,9 +15,11 @@ export function guideSummary(study: Study, key: GuideKey): string {
       const byShear = r.xAxis === 'shear'
       const how = r.basis === 'fit' ? `, fitted curve, R² ${r.fit!.r2.toFixed(3)}` : ''
       const stepDesc =
-        r.basis === 'fit'
-          ? `under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}% per +50% ${byShear ? 'shear rate' : 'speed'}`
-          : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`
+        r.method === 'wr'
+          ? 'Wareham & Ratzlaff rule'
+          : r.basis === 'fit'
+            ? `under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}% per +50% speed${how}`
+            : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`
       const where =
         r.flatFrom === null
           ? ''
@@ -25,7 +27,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
             ? `${fmt(r.flatFrom)} 1/s${r.flatSpeed !== null ? ` (about ${formatValue(r.flatSpeed, 'speed', study)})` : ''}`
             : formatValue(r.flatFrom, 'speed', study)
       return r.flatFrom !== null
-        ? `Viscosity levels off from ${where} (${stepDesc}${how}).`
+        ? `Viscosity levels off from ${where} (${stepDesc}).`
         : `Viscosity had not leveled off at the ${byShear ? 'shear rates' : 'speeds'} tested.`
     }
     case 'balance': {
@@ -38,7 +40,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
           : verdict === 'watch'
             ? `workable — over ${allowable}%, analyze cavities separately`
             : `poor — over ${2 * allowable}%, fix balance first`
-      return `Cavity imbalance ${r.imbalance!.toFixed(1)}% (${note}).`
+      return `Cavity spread ${r.imbalance!.toFixed(1)}% of average, worst cavity ${r.maxVariation!.toFixed(1)}% from average (${note}).`
     }
     case 'pressureDrop': {
       const r = pressureDrop(g!.pressureDrop!, maxPressure(study))
@@ -47,9 +49,10 @@ export function guideSummary(study: Study, key: GuideKey): string {
       return `Fill uses ${(r.usage * 100).toFixed(0)}% of the press maximum${suffix}.`
     }
     case 'gateSeal': {
-      const r = gateSeal(g!.gateSeal!)
+      const r = gateSeal(g!.gateSeal!, study.cavities)
+      const which = r.cavities.length > 1 ? ` (cavity ${r.cavities[r.governing].cavity + 1}, the last to seal)` : ''
       const how = r.basis === 'fit' ? ` (fitted freeze-off curve, R² ${r.fit!.r2.toFixed(3)})` : ''
-      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${how}; suggested hold time ${fmt(r.suggested!)} s.`
+      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${which}${how}; suggested hold time ${fmt(r.suggested!)} s.`
       return r.predicted !== null ? `Gate had not sealed at the hold times tested; the fitted curve predicts about ${fmt(r.predicted)} s.` : 'Gate had not sealed at the hold times tested.'
     }
     case 'cooling': {

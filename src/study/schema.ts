@@ -19,7 +19,14 @@ const quantity = z.enum([
 /** Press capability. Every limit is optional; missing ones are simply not checked. All in metric. */
 export const machineProfileSchema = z.object({
   name: z.string(),
-  /** Maximum plastic (not hydraulic) injection pressure, bar. */
+  /**
+   * What the press's pressure readout shows: plastic (melt) pressure, or hydraulic pressure that
+   * the screw multiplies by the intensification ratio. Missing (older files) means plastic.
+   */
+  pressureDisplay: z.enum(['plastic', 'hydraulic']).optional(),
+  /** Screw intensification ratio (plastic ÷ hydraulic pressure), used when the press shows hydraulic pressure. */
+  intensificationRatio: z.number().positive().optional(),
+  /** Maximum injection pressure as the press shows it (plastic or hydraulic, per pressureDisplay), bar. */
   maxInjectionPressure: z.number().positive().optional(),
   /** Maximum injection speed, mm/s. */
   maxInjectionSpeed: z.number().positive().optional(),
@@ -181,15 +188,25 @@ export const guideSchema = z.object({
       ratio: z.number().positive(),
       threshold: z.number().positive().optional(),
       xAxis: z.enum(['speed', 'shear']).optional(),
+      /** How the level-off speed is picked: 'step' (default) or 'wr' (Wareham & Ratzlaff, Johnson eq. 11.5). */
+      method: z.enum(['step', 'wr']).optional(),
       rows: z.array(z.object({ speed: num, fillTime: num, pressure: num })),
     })
     .optional(),
   /** Fill-only part weights: one row per shot, one value per cavity. */
-  /** `allowable`: allowable imbalance in percent (default 5). */
-  balance: z.object({ ...guideBase, allowable: z.number().positive().optional(), rows: z.array(z.array(num)) }).optional(),
+  /** `allowable`: allowable imbalance (heaviest − lightest, percent of the average) (default 5). */
+  balance: z
+    .object({
+      ...guideBase,
+      allowable: z.number().positive().optional(),
+      rows: z.array(z.array(num)),
+      /** Optional short-shot series: approximate fill % of the fullest cavity and one weight per cavity (Kulkarni p179, p184). */
+      series: z.array(z.object({ fill: num, weights: z.array(num) })).optional(),
+    })
+    .optional(),
   pressureDrop: z.object({ ...guideBase, ratio: z.number().positive(), rows: z.array(z.object({ segment: z.string(), pressure: num })) }).optional(),
-  /** `tolerance`: weight change, in percent of the maximum, that counts as sealed (default 0.1). */
-  gateSeal: z.object({ ...guideBase, ...fitFlag, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num })) }).optional(),
+  /** `tolerance`: weight change, in percent of the maximum, that counts as sealed (default 0.1). Row `weight` is cavity 1; `others` holds cavities 2, 3, …. */
+  gateSeal: z.object({ ...guideBase, ...fitFlag, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })) }).optional(),
   cooling: z
     .object({
       ...guideBase,
@@ -272,6 +289,17 @@ export const studySchema = z.object({
 })
 
 export type MachineProfile = z.infer<typeof machineProfileSchema>
+/** The numeric press limits, each checked against a setpoint or estimate. */
+export type MachineLimit = 'maxInjectionPressure' | 'maxInjectionSpeed' | 'maxShotVolume' | 'clampForce' | 'maxScrewRpm'
+
+/**
+ * Factor that turns a pressure as the press shows it into plastic pressure: 1 on presses that show
+ * plastic pressure, the intensification ratio on hydraulic ones, null when that ratio is missing.
+ */
+export function plasticPressureFactor(machine: MachineProfile | null | undefined): number | null {
+  if (!machine || machine.pressureDisplay !== 'hydraulic') return 1
+  return machine.intensificationRatio ?? null
+}
 export type Material = z.infer<typeof materialSchema>
 export type Factor = z.infer<typeof factorSchema>
 export type Response = z.infer<typeof responseSchema>

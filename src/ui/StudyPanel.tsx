@@ -4,7 +4,7 @@ import { syncResults } from '../study/design'
 import { FILE_EXTENSION } from '../study/file'
 import type { Conflict } from '../study/merge'
 import { checkPressSizing } from '../study/presets'
-import { doeEnabled, type MachineProfile, type Study } from '../study/schema'
+import { doeEnabled, type MachineLimit, type Study } from '../study/schema'
 import { SETTINGS } from '../study/settings'
 import { toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
@@ -118,8 +118,8 @@ function StartScreen({ ws }: { ws: Workspace }) {
   )
 }
 
-const MACHINE_FIELDS: { key: keyof Omit<MachineProfile, 'name'>; label: string; quantity: Quantity }[] = [
-  { key: 'maxInjectionPressure', label: 'Max plastic pressure', quantity: 'pressure' },
+const MACHINE_FIELDS: { key: MachineLimit; label: string; quantity: Quantity }[] = [
+  { key: 'maxInjectionPressure', label: 'Max injection pressure', quantity: 'pressure' },
   { key: 'maxInjectionSpeed', label: 'Max injection speed', quantity: 'speed' },
   { key: 'maxShotVolume', label: 'Max shot volume', quantity: 'volume' },
   { key: 'clampForce', label: 'Clamp force', quantity: 'force' },
@@ -258,7 +258,10 @@ function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): stri
 
 export function PressSizingChecks({ study }: { study: Study }) {
   const sizing = checkPressSizing(study)
-  if (!sizing.shot && !sizing.clamp) return null
+  if (!sizing.shot && !sizing.clamp && !sizing.needsRatio) return null
+  const from = sizing.clamp
+    ? `${sizing.clamp.pressureSource} ${sizing.clamp.displayedPressure !== undefined ? `${formatValue(sizing.clamp.displayedPressure, 'pressure', study)} hydraulic, ${formatValue(sizing.clamp.pressure, 'pressure', study)} plastic` : formatValue(sizing.clamp.pressure, 'pressure', study)}`
+    : ''
   const shotWarn = sizing.shot && sizing.shot.verdict !== 'ok'
   const clampWarn = sizing.clamp && sizing.clamp.verdict !== 'ok'
   return (
@@ -278,12 +281,13 @@ export function PressSizingChecks({ study }: { study: Study }) {
         {sizing.clamp && (
           <p className={clampWarn ? 'warn' : undefined}>
             {sizing.clamp.verdict === 'over'
-              ? `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} (from ${sizing.clamp.pressureSource} ${formatValue(sizing.clamp.pressure, 'pressure', study)}) exceeds the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (${(sizing.clamp.usage * 100).toFixed(0)}%).`
+              ? `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} (from ${from}) exceeds the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (${(sizing.clamp.usage * 100).toFixed(0)}%).`
               : sizing.clamp.verdict === 'tight'
-                ? `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} uses ${(sizing.clamp.usage * 100).toFixed(0)}% of the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (from ${sizing.clamp.pressureSource}); little margin against flash.`
-                : `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} uses ${(sizing.clamp.usage * 100).toFixed(0)}% of the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (from ${sizing.clamp.pressureSource}).`}
+                ? `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} uses ${(sizing.clamp.usage * 100).toFixed(0)}% of the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (from ${from}); little margin against flash.`
+                : `Estimated clamp force ${formatValue(sizing.clamp.requiredForce, 'force', study)} uses ${(sizing.clamp.usage * 100).toFixed(0)}% of the press ${formatValue(sizing.clamp.clampForce, 'force', study)} (from ${from}).`}
           </p>
         )}
+        {sizing.needsRatio && <p className="warn">The press shows hydraulic pressure but has no intensification ratio, so clamp force can't be estimated. Enter the ratio above.</p>}
       </div>
     </div>
   )
@@ -396,6 +400,26 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
               <input value={machine.name} onChange={(e) => set({ machine: { ...machine, name: e.target.value } })} placeholder="e.g. Press 7 (Engel 200 t)" />
             </label>
             <div className="grid">
+              <label className="field">
+                <span>Pressure readout</span>
+                <select
+                  value={machine.pressureDisplay ?? 'plastic'}
+                  onChange={(e) => set({ machine: { ...machine, pressureDisplay: e.target.value === 'hydraulic' ? 'hydraulic' : undefined } })}
+                >
+                  <option value="plastic">Plastic (melt) pressure</option>
+                  <option value="hydraulic">Hydraulic pressure</option>
+                </select>
+              </label>
+              {machine.pressureDisplay === 'hydraulic' && (
+                <NumberField
+                  label="Intensification ratio"
+                  value={machine.intensificationRatio}
+                  quantity="none"
+                  units={study.units}
+                  min={1}
+                  onChange={(v) => set({ machine: { ...machine, intensificationRatio: v !== undefined && v > 0 ? v : undefined } })}
+                />
+              )}
               {MACHINE_FIELDS.map((f) => (
                 <NumberField
                   key={f.key}
@@ -408,7 +432,13 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
                 />
               ))}
             </div>
-            <p className="muted small">Leave a limit blank to skip it. The design builder warns when a run asks for more than the press can do.</p>
+            <p className="muted small">
+              Enter every pressure in this study as the press shows it, including the max injection pressure.{' '}
+              {machine.pressureDisplay === 'hydraulic'
+                ? `On this press, hydraulic readings are multiplied by the intensification ratio (plastic ÷ hydraulic, often about 10; it's on the press or screw data plate) to get plastic pressure for the clamp force estimate and the viscosity and pressure drop studies.${machine.intensificationRatio === undefined ? ' Enter the ratio to turn those checks on.' : ''}`
+                : 'If the press shows hydraulic pressure instead, change the readout so the app converts it.'}{' '}
+              Leave a limit blank to skip it. The design builder warns when a run asks for more than the press can do.
+            </p>
             <PressSizingChecks study={study} />
           </>
         ) : (

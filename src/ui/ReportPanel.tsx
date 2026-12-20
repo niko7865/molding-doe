@@ -217,7 +217,8 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
             <>
               <p className="small">
                 Press: {study.machine.name || 'unnamed'}
-                {study.machine.maxInjectionPressure ? ` · max injection pressure ${formatValue(study.machine.maxInjectionPressure, 'pressure', study)}` : ''}
+                {study.machine.pressureDisplay === 'hydraulic' ? ` · shows hydraulic pressure${study.machine.intensificationRatio ? `, intensification ratio ${study.machine.intensificationRatio}` : ''}` : ''}
+                {study.machine.maxInjectionPressure ? ` · max injection pressure ${formatValue(study.machine.maxInjectionPressure, 'pressure', study)}${study.machine.pressureDisplay === 'hydraulic' ? ' hydraulic' : ''}` : ''}
                 {study.machine.maxInjectionSpeed ? ` · max injection speed ${formatValue(study.machine.maxInjectionSpeed, 'speed', study)}` : ''}
                 {study.machine.clampForce ? ` · clamp ${formatValue(study.machine.clampForce, 'force', study)}` : ''}
               </p>

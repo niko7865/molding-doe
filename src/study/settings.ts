@@ -3,7 +3,7 @@ import { outsideRange, type Range, type TemperatureKind } from './material'
 import { newId, type CustomSetting, type Guide, type Study } from './schema'
 
 /** The six studies in the order they are run (matches GUIDE_STUDIES). */
-export const GUIDE_ORDER: GuideKey[] = ['viscosity', 'balance', 'pressureDrop', 'gateSeal', 'cooling', 'window']
+export const GUIDE_ORDER: GuideKey[] = ['viscosity', 'balance', 'pressureDrop', 'window', 'gateSeal', 'cooling']
 
 export type SettingKey = 'melt' | 'nozzle' | 'barrelFront' | 'barrelRear' | 'moldMoving' | 'moldFixed' | 'injectionLimit' | 'hold' | 'back'
 

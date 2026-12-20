@@ -29,7 +29,7 @@ Repo: `niko7865/molding-doe` (React and TypeScript, hosted on GitHub Pages, inst
 
 - **Preset factor library:** melt temp, mold temp, injection speed, hold pressure, hold time, cooling time, back pressure and screw RPM, each with units and default ranges. Custom factors can be added.
 - **Units:** pressures always show in psi, clamp force in US tons and temperatures in °F, because that is how the plant's presses are set up. A metric/imperial switch changes part weights and dimensions, speeds and volumes (g, mm, mm/s, cm³ or oz, in, in/s, in³). Values are stored in metric (bar, kN, °C, …) and converted for display.
-- **Machine profiles:** limits for each press (maximum injection pressure, shot size, speed, clamp tonnage). The design builder warns when any run exceeds them.
+- **Machine profiles:** limits for each press (maximum injection pressure, shot size, speed, clamp tonnage). The design builder warns when any run exceeds them. Each press records whether its readout shows plastic or hydraulic pressure (Niko's shop has both) and its intensification ratio; pressures are entered as the press shows them and converted to plastic pressure for the clamp estimate and the viscosity and pressure-drop studies.
 - **Material data:** datasheet processing values kept with the study (melt and mold temperature ranges, drying temperature and time, max moisture, residence time, melt flow, shrinkage, regrind). DOE temperature factors and the process window study are checked against the melt and mold ranges, and the values print on the report.
 - **Process settings:** each molding study records the temperatures (measured melt, nozzle, barrel front and rear, both mold halves) and pressures (injection limit, hold, back pressure, as the press shows them) it was run at, plus custom settings. Settings a study varies are not entered, they can be copied from the previous study, melt and mold are checked against the datasheet and against the viscosity curve's (more than 20 °F apart gets a note), and the report and Excel export show them side by side.
 
@@ -37,12 +37,14 @@ Repo: `niko7865/molding-doe` (React and TypeScript, hosted on GitHub Pages, inst
 
 The six studies set the process from the plastic’s point of view and are run in order, each building on the one before. They are advisory, so steps can be skipped; skipped steps are flagged on the report. Each is made up of a short entry table, one chart and a suggestion:
 
-1. **Viscosity curve:** relative viscosity vs. injection speed, suggesting the flat region.
-2. **Cavity balance:** fill-only weights per cavity, reporting the percentage imbalance.
+1. **Viscosity curve:** relative viscosity vs. injection speed (or 1 / fill time), suggesting where it levels off.
+2. **Cavity balance:** fill-only weights per cavity, reporting each cavity's % variation from the average (Kulkarni p185), with an optional short-shot series to find the cause.
 3. **Pressure-drop study:** pressure at each flow segment vs. the machine maximum, flagging if pressure-limited.
-4. **Gate seal:** part weight vs. hold time, suggesting the seal time plus a margin.
-5. **Cooling time:** a critical dimension or quality measure vs. cooling time.
-6. **Process window:** hold pressure vs. melt or mold temperature (the user picks which), plotting the good/bad region.
+4. **Process window:** hold pressure vs. melt or mold temperature (the user picks which), plotting the good/bad region.
+5. **Gate seal:** part weight per cavity vs. hold time, run at the window's high corner, suggesting the seal time plus about 1 s and warning when the weight never levels off.
+6. **Cooling time:** a critical dimension or quality measure vs. cooling time.
+
+The order follows Kulkarni's 6-step study (p216, p221) and Johnson's D2 set-up (p253): the hold pressure window comes before the gate seal study.
 
 ## DOE builder (optional stage)
 

@@ -1,4 +1,4 @@
-import type { Study } from '../study/schema'
+import { plasticPressureFactor, type Study } from '../study/schema'
 import { guideStatus, type GuideKey, type GuideStatus } from './studies'
 
 export const GUIDE_STUDIES: { key: GuideKey; title: string; why: string; how: string }[] = [
@@ -6,42 +6,45 @@ export const GUIDE_STUDIES: { key: GuideKey; title: string; why: string; how: st
     key: 'viscosity',
     title: 'Viscosity curve',
     why: 'Finds the injection speeds where small speed changes no longer change how the melt flows, so fill is robust.',
-    how: 'Fill to about 95% with hold off. Step injection speed from slow to fast; at each speed record fill time and peak injection pressure. Shot size may need to be adjusted to keep about 95% fill at each speed.',
+    how: 'Hold pressure and time off, with a screw recovery (charge) delay about as long as the expected gate seal time. Near the fastest speed the press allows, set transfer so the fullest part is 95–98% full. Then lower the speed in 10–12 steps down to the slowest, keeping shot size and transfer fixed (parts get shorter as speed drops; that is expected), and at each speed record fill time and peak injection pressure. Skip or treat with care for insert molding, PVC, optical parts, under 20% barrel usage and very small parts.',
   },
   {
     key: 'balance',
     title: 'Cavity balance',
     why: 'Shows whether every cavity fills alike. A large imbalance means the cavities need different processes, which no process setting fixes.',
-    how: 'Make fill-only shots (no hold, short of full). Weigh each cavity’s part for several shots.',
+    how: 'Hold off, at the injection speed from the viscosity curve, with the fullest cavity about 95–98% full. Weigh each cavity’s part for at least two shots. To find the cause of an imbalance, also weigh a short-shot series at about 10% and 50% fill.',
   },
   {
     key: 'pressureDrop',
     title: 'Pressure drop',
     why: 'Checks that the press has pressure to spare. A pressure-limited process makes injection speed meaningless.',
-    how: 'Record cumulative peak injection pressure when shooting to the end of each flow segment in order: air shot through the nozzle, then the runner, then past the gate, then the part at transfer.',
-  },
-  {
-    key: 'gateSeal',
-    title: 'Gate seal',
-    why: 'Finds the hold time after which the gate is frozen and extra hold adds nothing but cycle time.',
-    how: 'At your process, step hold time up from short to long. Weigh degated parts (without the runner) at each hold time.',
-  },
-  {
-    key: 'cooling',
-    title: 'Cooling time',
-    why: 'Finds the shortest cooling time that still gives a stable, in-spec part.',
-    how: 'Step cooling time down from comfortably long. Measure a critical dimension or quality measure at each time.',
+    how: 'At the speed from the viscosity curve, record the peak injection pressure with the part almost full, then move transfer back to fill about 50% of the part, the gate, and each runner section. Finish with an air shot through the nozzle with the barrel pulled back. Enter the readings from the nozzle outward.',
   },
   {
     key: 'window',
     title: 'Process window',
     why: 'Maps where hold pressure and melt (or mold) temperature make good parts, so the process sits well inside a workable region with room to drift.',
-    how: 'Pick melt or mold temperature, run a grid of that temperature and hold pressure, and judge each setting: good, short, flash, sink or another defect.',
+    how: 'Use melt temperature for amorphous resins and mold temperature for semi-crystalline ones. Set hold time long enough that the gate is surely frozen. At the low temperature, raise hold pressure until parts are first good, then until the first flash or overpacking; repeat at the high temperature, re-setting transfer to the same fill-only weight. Judge each setting: good, short, flash, sink or another defect.',
+  },
+  {
+    key: 'gateSeal',
+    title: 'Gate seal',
+    why: 'Finds the hold time after which the gate is frozen and extra hold adds nothing but cycle time.',
+    how: 'Run at the high-pressure, high-temperature corner of the process window so the gate is sealed anywhere in it. Step hold time in 1 s increments, taking the same time off cooling each step so cycle time stays the same. Weigh each cavity’s part without the runner at each hold time.',
+  },
+  {
+    key: 'cooling',
+    title: 'Cooling time',
+    why: 'Finds the shortest cooling time that still gives a stable, in-spec part.',
+    how: 'At the process from the earlier studies, step cooling time down 1–2 s at a time from comfortably long, in semi-automatic, collecting three shots at each. Watch for pin push and warpage, and measure a critical dimension. Remember the part also cools during fill and hold.',
   },
 ]
 
+/** The press's max injection pressure as plastic pressure, bar (undefined when unknown). */
 export function maxPressure(study: Study): number | undefined {
-  return study.machine?.maxInjectionPressure
+  const max = study.machine?.maxInjectionPressure
+  const factor = plasticPressureFactor(study.machine)
+  return max === undefined || factor === null ? undefined : max * factor
 }
 
 export function statusOf(study: Study, key: GuideKey): GuideStatus {
