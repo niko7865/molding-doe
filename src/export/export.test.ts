@@ -39,8 +39,8 @@ describe('xlsx', () => {
   it('writes a zip with the workbook parts and molding study sheets', () => {
     const s = demoStudy()
     const sheets = workbook(s)
-    expect(sheets.map((x) => x.name)).toContain('Viscosity curve')
-    expect(sheets.map((x) => x.name)).toContain('Process window')
+    const guideNames = sheets.map((x) => x.name).filter((n) => !['Runs', 'Factors', 'Process settings'].includes(n))
+    expect(guideNames).toEqual(['Viscosity curve', 'Cavity balance', 'Pressure drop', 'Process window', 'Gate seal', 'Cooling time'])
     const bytes = buildXlsx(sheets)
     const text = new TextDecoder().decode(bytes)
     expect(bytes[0]).toBe(0x50) // "PK"

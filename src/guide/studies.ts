@@ -1,4 +1,3 @@
-import { fitGateFreeze, fitPlateau, fitPowerDecay, freezeWithin, type FreezeFit, type PlateauFit, type PowerDecayFit } from '../stats/curves'
 import type { Guide } from '../study/schema'
 
 /**
@@ -8,14 +7,8 @@ import type { Guide } from '../study/schema'
 
 const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
 
-/** Below this R² a fit is shown but the result falls back to the raw points. */
-export const MIN_FIT_R2 = 0.9
-
-/** Fitted times are rounded up to the 0.1 s a press is set in, which errs on the safe side. */
+/** Times with a margin are rounded up to the 0.1 s a press is set in, which errs on the safe side. */
 const upToTenth = (t: number) => Math.ceil(t * 10 - 1e-9) / 10
-
-/** Where a study's result came from: the fitted curve, or the measured points step by step. */
-export type ResultBasis = 'fit' | 'data'
 
 // 1. Viscosity curve -------------------------------------------------------------------------
 
@@ -31,8 +24,6 @@ export interface ViscosityPoint {
   viscosity: number
   /** Drop from the previous (slower) point, as a fraction of its viscosity. */
   drop: number | null
-  /** Viscosity on the fitted curve at this speed. */
-  fitted?: number
   /** Peak pressure is at or above 90% of the press maximum, so the press may not hold speed. */
   pressureLimited?: boolean
 }
@@ -41,7 +32,7 @@ export type ViscosityAxis = 'speed' | 'shear'
 
 /**
  * How the level-off point is chosen.
- * 'step': the first speed from which a +50% faster speed changes viscosity by less than the threshold.
+ * 'step': the first speed from which each faster step changes viscosity by less than the threshold.
  * 'wr': Wareham & Ratzlaff (SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection
  * Molding, eq. 11.5): the speed where the curve falls to min + 2.5% of (max − min) relative viscosity.
  */
@@ -59,18 +50,11 @@ export interface ViscosityResult {
    * injection speed, the setting on the press, so switching the display axis never changes it.
    */
   flatSpeed: number | null
-  /** Fitted curve on the display axis, when fitting is on and at least four usable points are in. */
-  fit: PowerDecayFit | null
-  /** Whether the result came from the fitted curve (step method only) or the points. */
-  basis: ResultBasis
   /** Wareham & Ratzlaff target relative viscosity (method 'wr'). */
   selectedViscosity: number | null
   /** Slowest fill time is at least 10 s or 40 times the fastest, the range the W&R rule expects. */
   wideRange: boolean
 }
-
-/** Standard relative x multiplier (+50%) used on the fitted curve so row spacing does not move the result. */
-export const FIT_SPEED_STEP = 1.5
 
 /** Peak pressure at or above this fraction of the press maximum counts as pressure-limited (Kulkarni p193). */
 export const PRESSURE_LIMIT_FRACTION = 0.9
@@ -86,20 +70,6 @@ function levelsOffFrom(xs: number[], values: number[], threshold: number): numbe
     else break
   }
   return from
-}
-
-/**
- * Lowest x in [minX, maxX] where increasing x by FIT_SPEED_STEP (+50%) drops
- * fitted viscosity by less than `threshold`. Independent of how closely the user spaced rows.
- */
-function fittedFlatFrom(fit: PowerDecayFit, minX: number, maxX: number, threshold: number): number | null {
-  const c = 1 - FIT_SPEED_STEP ** -fit.m
-  if (threshold >= c) return minX
-  if (!(fit.floor > 0)) return null
-  const exact = ((fit.k * (c - threshold)) / (threshold * fit.floor)) ** (1 / fit.m)
-  if (!Number.isFinite(exact) || exact > maxX) return null
-  const rounded = exact >= 10 ? Math.ceil(exact - 1e-9) : exact >= 1 ? upToTenth(exact) : Math.ceil(exact * 100 - 1e-9) / 100
-  return Math.max(minX, Math.min(maxX, rounded))
 }
 
 /** Linearly interpolates the effective shear rate at an injection speed from points sorted by speed. */
@@ -162,31 +132,22 @@ export function viscosityCurve(v: NonNullable<Guide['viscosity']>, maxPressure?:
     const pressureLimited = maxPressure !== undefined && r.pressure >= PRESSURE_LIMIT_FRACTION * maxPressure
     return { ...r, viscosity, drop: prev === null ? null : (prev - viscosity) / prev, pressureLimited }
   })
-  // Exclude pressure-limited points from the fit and level-off check when enough reliable points remain.
+  // Exclude pressure-limited points from the level-off check when enough reliable points remain.
   const reliable = points.filter((p) => !p.pressureLimited)
   const active = reliable.length >= 3 ? reliable : points
   const fillTimes = active.map((p) => p.fillTime)
   const wideRange = fillTimes.length > 0 && (Math.max(...fillTimes) >= 10 || Math.max(...fillTimes) >= 40 * Math.min(...fillTimes))
-  const fitOn = (xs: number[]) => (v.fit === false || new Set(xs).size < 4 ? null : fitPowerDecay(xs, active.map((p) => p.viscosity)))
   const speeds = active.map((p) => p.speed)
-  const speedFit = fitOn(speeds)
-  const shownFit = xAxis === 'shear' ? fitOn(active.map((p) => p.shearRate)) : speedFit
-  const shown = shownFit ? points.map((p) => ({ ...p, fitted: shownFit.predict(xAxis === 'shear' ? p.shearRate : p.speed) })) : points
   const onAxis = (speed: number | null) => (speed === null ? null : xAxis === 'shear' ? shearAtSpeed(active, speed) : speed)
-  const base = { xAxis, method, fit: shownFit, wideRange }
+  const base = { points, xAxis, method, wideRange }
 
   if (method === 'wr') {
     const wr = warehamRatzlaff(active)
     const speed = wr?.speed ?? null
-    return { ...base, points: shown, flatSpeed: speed, flatFrom: onAxis(speed), basis: 'data', selectedViscosity: wr?.target ?? null }
-  }
-  // Shear thinning means viscosity falls with speed; anything else is not a curve to level off.
-  if (speedFit && speedFit.r2 >= MIN_FIT_R2 && speedFit.k > 0) {
-    const speed = fittedFlatFrom(speedFit, speeds[0], speeds.at(-1)!, threshold)
-    return { ...base, points: shown, flatSpeed: speed, flatFrom: onAxis(speed), basis: 'fit', selectedViscosity: null }
+    return { ...base, flatSpeed: speed, flatFrom: onAxis(speed), selectedViscosity: wr?.target ?? null }
   }
   const speed = levelsOffFrom(speeds, active.map((p) => p.viscosity), threshold)
-  return { ...base, points: shown, flatSpeed: speed, flatFrom: onAxis(speed), basis: 'data', selectedViscosity: null }
+  return { ...base, flatSpeed: speed, flatFrom: onAxis(speed), selectedViscosity: null }
 }
 
 // 2. Cavity balance --------------------------------------------------------------------------
@@ -317,9 +278,6 @@ export interface GateSealCavity {
   points: { time: number; weight: number }[]
   sealTime: number | null
   stillRising: boolean
-  predicted: number | null
-  basis: ResultBasis
-  fit: FreezeFit | null
 }
 
 export interface GateSealResult {
@@ -331,11 +289,6 @@ export interface GateSealResult {
   suggested: number | null
   /** The weight was still rising at the longest hold time tested (in any cavity). */
   stillRising: boolean
-  /** Gate freeze-off curve of the governing cavity, when fitting is on and at least four hold times are in. */
-  fit: FreezeFit | null
-  basis: ResultBasis
-  /** Seal time the fit predicts beyond the longest hold time tested. */
-  predicted: number | null
   /** Each weighed cavity's own result, in cavity order. One entry for a single-cavity study. */
   cavities: GateSealCavity[]
   /** Index into `cavities` of the cavity the result comes from. */
@@ -356,17 +309,9 @@ export function gateSealWeight(r: { weight: number | null; others?: (number | nu
 const withSealMargin = (t: number) => upToTenth(t + Math.max(MIN_SEAL_MARGIN, t * 0.1))
 
 function gateSealCavity(points: { time: number; weight: number }[], g: NonNullable<Guide['gateSeal']>, cavity: number): GateSealCavity {
-  const none = { cavity, points, sealTime: null, stillRising: false, predicted: null, basis: 'data' as const, fit: null }
+  const none = { cavity, points, sealTime: null, stillRising: false }
   if (points.length < 3) return none
   const fraction = (g.tolerance ?? DEFAULT_SEAL_TOLERANCE) / 100
-  const fit = g.fit === false || new Set(points.map((p) => p.time)).size < 4 ? null : fitGateFreeze(points.map((p) => p.time), points.map((p) => p.weight))
-  if (fit && fit.r2 >= MIN_FIT_R2 && fit.c > 0) {
-    // Sealed once the fitted weight is within the tolerance of the sealed weight.
-    const t = upToTenth(Math.max(points[0].time, freezeWithin(fit, fit.sealed * fraction)))
-    const last = points.at(-1)!.time
-    if (t > last) return { ...none, stillRising: true, fit, basis: 'fit', predicted: t }
-    return { ...none, sealTime: t, fit, basis: 'fit' }
-  }
   const max = Math.max(...points.map((p) => p.weight))
   const tol = max * fraction
   const n = points.length
@@ -376,8 +321,8 @@ function gateSealCavity(points: { time: number; weight: number }[], g: NonNullab
   let idx = end
   while (idx > 0 && points[idx - 1].weight >= max - tol) idx--
   const stillRising = idx === n - 1 && points[n - 1].weight - points[n - 2].weight > tol
-  if (stillRising) return { ...none, stillRising, fit }
-  return { ...none, sealTime: points[idx].time, fit }
+  if (stillRising) return { ...none, stillRising }
+  return { ...none, sealTime: points[idx].time }
 }
 
 export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): GateSealResult {
@@ -393,7 +338,7 @@ export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): Ga
   }
   // The cavity that seals last sets the hold time; one still rising beats any that sealed.
   const ready = cavities.filter((c) => c.points.length >= 3)
-  const rank = (c: GateSealCavity) => (c.stillRising ? 1e9 + (c.predicted ?? 0) : (c.sealTime ?? -1))
+  const rank = (c: GateSealCavity) => (c.stillRising ? 1e9 : (c.sealTime ?? -1))
   const pick = ready.length ? ready.reduce((a, c) => (rank(c) > rank(a) ? c : a)) : cavities[0]
   const governing = cavities.indexOf(pick)
   return {
@@ -401,9 +346,6 @@ export function gateSeal(g: NonNullable<Guide['gateSeal']>, cavityCount = 1): Ga
     sealTime: pick.stillRising ? null : pick.sealTime,
     suggested: !pick.stillRising && pick.sealTime !== null ? withSealMargin(pick.sealTime) : null,
     stillRising: pick.stillRising,
-    fit: pick.fit,
-    basis: pick.basis,
-    predicted: pick.predicted,
     cavities,
     governing,
   }
@@ -416,12 +358,6 @@ export interface CoolingResult {
   /** Shortest cooling time from which every longer time is in spec (or stable without a spec). */
   shortest: number | null
   basis: 'spec' | 'stable' | null
-  /** Value = plateau − gap · e^(−(t − t0)/τ), when fitting is on and at least four times are in. */
-  fit: PlateauFit | null
-  /** Whether `shortest` comes from the fitted curve or the measured points. */
-  source: ResultBasis
-  /** Shortest time the fit predicts beyond the longest time tested. */
-  predicted: number | null
   /** True when a spec is given and even the shortest cooling time tested was already inside spec. */
   unbracketed: boolean
 }
@@ -429,36 +365,14 @@ export interface CoolingResult {
 /** Settled once within this fraction of the change seen over the times tested. */
 export const STABLE_FRACTION = 0.05
 
-/** First time from which the fitted curve stays in spec (or settled); null if it never does. */
-function fittedShortest(f: PlateauFit, c: NonNullable<Guide['cooling']>, hasSpec: boolean): number | null {
-  // Time at which the remaining gap to the plateau shrinks to `room` (≥ 0).
-  const reach = (room: number) => (room <= 0 ? null : Math.abs(f.gap) <= room ? f.x0 : f.x0 + f.tau * Math.log(Math.abs(f.gap) / room))
-  if (!hasSpec) return reach(STABLE_FRACTION * Math.abs(f.gap))
-  if (c.specLow !== undefined && c.specHigh !== undefined && c.specLow > c.specHigh) return null
-  if ((c.specLow !== undefined && f.plateau < c.specLow) || (c.specHigh !== undefined && f.plateau > c.specHigh)) return null
-  // Rising curves approach from below, so only the low limit can be broken; falling ones only the high.
-  if (f.gap > 0) return c.specLow === undefined ? f.x0 : reach(f.plateau - c.specLow)
-  return c.specHigh === undefined ? f.x0 : reach(c.specHigh - f.plateau)
-}
-
 export function coolingTime(c: NonNullable<Guide['cooling']>): CoolingResult {
   const points = c.rows
     .filter((r) => finite(r.time) && finite(r.value))
     .map((r) => ({ time: r.time!, value: r.value! }))
     .sort((a, b) => a.time - b.time)
-  if (points.length < 3) return { points, shortest: null, basis: null, fit: null, source: 'data', predicted: null, unbracketed: false }
+  if (points.length < 3) return { points, shortest: null, basis: null, unbracketed: false }
   const hasSpec = c.specLow !== undefined || c.specHigh !== undefined
   const basis = hasSpec ? 'spec' : 'stable'
-  const fit = c.fit === false || new Set(points.map((p) => p.time)).size < 4 ? null : fitPlateau(points.map((p) => p.time), points.map((p) => p.value))
-  if (fit && fit.r2 >= MIN_FIT_R2 && fit.tau > 0 && fit.gap !== 0) {
-    const exact = fittedShortest(fit, c, hasSpec)
-    const t = exact === null ? null : upToTenth(exact)
-    const last = points.at(-1)!.time
-    if (t === null) return { points, shortest: null, basis, fit, source: 'fit', predicted: null, unbracketed: false }
-    if (t > last) return { points, shortest: null, basis, fit, source: 'fit', predicted: t, unbracketed: false }
-    const unbracketed = hasSpec && exact !== null && exact <= points[0].time + 1e-9
-    return { points, shortest: t, basis, fit, source: 'fit', predicted: null, unbracketed }
-  }
   const ok = hasSpec
     ? (v: number) => (c.specLow === undefined || v >= c.specLow) && (c.specHigh === undefined || v <= c.specHigh)
     : (() => {
@@ -470,7 +384,7 @@ export function coolingTime(c: NonNullable<Guide['cooling']>): CoolingResult {
   let idx = points.length
   while (idx > 0 && ok(points[idx - 1].value)) idx--
   const shortest = idx < points.length ? points[idx].time : null
-  return { points, shortest, basis, fit, source: 'data', predicted: null, unbracketed: hasSpec && idx === 0 }
+  return { points, shortest, basis, unbracketed: hasSpec && idx === 0 }
 }
 
 // 6. Process window --------------------------------------------------------------------------

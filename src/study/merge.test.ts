@@ -177,4 +177,62 @@ describe('mergeStudies', () => {
     expect(resolved.guide?.viscosity?.settings).toEqual({ melt: 240, moldMoving: 55, nozzle: 230 })
     expect(resolved.guide?.viscosity?.notes).toBe('Lot A')
   })
+
+  it('reports balance.series conflict separately without overwriting mine.rows when theirs.rows is empty', () => {
+    const base = makeTestStudy()
+    const mine: Study = {
+      ...base,
+      guide: {
+        balance: {
+          rows: [[10, 9.5]],
+          series: [{ fill: 10, weights: [1.1, 0.9] }],
+        },
+      },
+    }
+    const theirs: Study = {
+      ...base,
+      guide: {
+        balance: {
+          rows: [],
+          series: [{ fill: 10, weights: [1.0, 1.0] }],
+        },
+      },
+    }
+    const { merged, conflicts } = mergeStudies(mine, theirs)
+    expect(conflicts).toHaveLength(1)
+    expect(conflicts[0].field === 'guide' && conflicts[0].part).toBe('series')
+    const resolved = resolveConflict(merged, conflicts[0], 'theirs')
+    expect(resolved.guide?.balance?.rows).toEqual([[10, 9.5]])
+    expect(resolved.guide?.balance?.series).toEqual([{ fill: 10, weights: [1.0, 1.0] }])
+  })
+
+  it('reports distinct rows and series conflicts when both differ and resolves them independently', () => {
+    const base = makeTestStudy()
+    const mine: Study = {
+      ...base,
+      guide: {
+        balance: {
+          rows: [[10, 9.5]],
+          series: [{ fill: 10, weights: [1.1, 0.9] }],
+        },
+      },
+    }
+    const theirs: Study = {
+      ...base,
+      guide: {
+        balance: {
+          rows: [[10.2, 9.8]],
+          series: [{ fill: 20, weights: [2.1, 1.9] }],
+        },
+      },
+    }
+    const { merged, conflicts } = mergeStudies(mine, theirs)
+    expect(conflicts.map((c) => (c.field === 'guide' ? c.part : c.field))).toEqual(['rows', 'series'])
+    const resolvedRows = resolveConflict(merged, conflicts[0], 'theirs')
+    expect(resolvedRows.guide?.balance?.rows).toEqual([[10.2, 9.8]])
+    expect(resolvedRows.guide?.balance?.series).toEqual([{ fill: 10, weights: [1.1, 0.9] }])
+    const resolvedSeries = resolveConflict(merged, conflicts[1], 'theirs')
+    expect(resolvedSeries.guide?.balance?.rows).toEqual([[10, 9.5]])
+    expect(resolvedSeries.guide?.balance?.series).toEqual([{ fill: 20, weights: [2.1, 1.9] }])
+  })
 })

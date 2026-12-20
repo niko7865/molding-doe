@@ -7,56 +7,25 @@ describe('viscosity curve', () => {
     const speeds = [10, 20, 40, 60, 80, 100]
     const fill = [4, 2, 1, 0.66, 0.5, 0.4]
     const hyd = [40, 52, 66, 90, 115, 141]
-    const r = viscosityCurve({ ratio: 10, fit: false, rows: speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] })) })
+    const r = viscosityCurve({ ratio: 10, rows: speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] })) })
     expect(r.points[0].viscosity).toBeCloseTo(40 * 10 * 4, 9)
     expect(r.points[0].pressure).toBe(400)
     expect(r.points[1].drop).toBeCloseTo(1 - 1040 / 1600, 9)
     // 660 → 594 is a 10% step; 594 → 575 → 564 are under 10%, so it levels off from 60 mm/s.
     expect(r.flatFrom).toBe(60)
-    expect(r.basis).toBe('data')
     const rows = speeds.map((s, i) => ({ speed: s, fillTime: fill[i], pressure: hyd[i] }))
-    expect(viscosityCurve({ ratio: 10, fit: false, threshold: 15, rows }).flatFrom).toBe(40)
-    expect(viscosityCurve({ ratio: 10, fit: false, threshold: 3, rows }).flatFrom).toBe(80)
+    expect(viscosityCurve({ ratio: 10, threshold: 15, rows }).flatFrom).toBe(40)
+    expect(viscosityCurve({ ratio: 10, threshold: 3, rows }).flatFrom).toBe(80)
   })
 
-  it('fits a leveling power law and applies the threshold independently of row spacing', () => {
-    // Exact curve: 500 + 20000 · speed^−1.2.
-    const speeds = [10, 20, 40, 60, 80, 100]
-    const rows = speeds.map((s) => ({ speed: s, fillTime: 1, pressure: 500 + 20000 * s ** -1.2 }))
-    const r = viscosityCurve({ ratio: 1, rows })
-    expect(r.basis).toBe('fit')
-    expect(r.fit!.floor).toBeCloseTo(500, 3)
-    expect(r.fit!.m).toBeCloseTo(1.2, 4)
-    expect(r.fit!.r2).toBeCloseTo(1, 9)
-    // On the fitted curve, +50% speed drops viscosity < 10% from 52 mm/s and < 6% from 89 mm/s.
-    expect(r.flatFrom).toBe(52)
-    expect(viscosityCurve({ ratio: 1, threshold: 6, rows }).flatFrom).toBe(89)
-    // Adding extra intermediate speeds does not move where the fitted curve levels off.
-    const dense = [10, 15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 90, 100].map((s) => ({ speed: s, fillTime: 1, pressure: 500 + 20000 * s ** -1.2 }))
-    expect(viscosityCurve({ ratio: 1, rows: dense }).flatFrom).toBe(52)
-  })
-
-  it('smooths a noisy point that would stop the step rule', () => {
-    const speeds = [10, 20, 40, 60, 80, 100]
-    const noise = [0, 0, 0, 0, 25, -25]
-    const rows = speeds.map((s, i) => ({ speed: s, fillTime: 1, pressure: 500 + 20000 * s ** -1.2 + noise[i] }))
-    expect(viscosityCurve({ ratio: 1, fit: false, rows }).flatFrom).toBeNull()
-    expect(viscosityCurve({ ratio: 1, rows }).flatFrom).toBe(53)
-  })
-
-  it('keeps the fitted viscosity floor non-negative and excludes pressure-limited points', () => {
-    // Linearly decreasing points would give a negative intercept in an unconstrained power-law fit.
-    const rows = [10, 20, 30, 40, 50].map((s) => ({ speed: s, fillTime: 1, pressure: 1000 - 15 * s }))
-    const r = viscosityCurve({ ratio: 1, rows })
-    expect(r.fit!.floor).toBeGreaterThanOrEqual(0)
-
-    // Pressure-limited final point (≥ 95% of press max 1000) is marked and excluded from the fit.
+  it('flags pressure-limited points at or above 90% of press max and excludes them from level-off', () => {
+    // Pressure-limited final point (≥ 90% of press max 1000) is marked and excluded from the level-off check.
     const capped = [
       { speed: 10, fillTime: 4, pressure: 400 },
       { speed: 20, fillTime: 2, pressure: 520 },
       { speed: 40, fillTime: 1, pressure: 660 },
       { speed: 60, fillTime: 0.67, pressure: 800 },
-      { speed: 100, fillTime: 0.6, pressure: 980 },
+      { speed: 100, fillTime: 0.6, pressure: 910 },
     ]
     const limited = viscosityCurve({ ratio: 1, rows: capped }, 1000)
     expect(limited.points.at(-1)!.pressureLimited).toBe(true)
@@ -69,7 +38,7 @@ describe('viscosity curve', () => {
     expect(r.flatFrom).toBeNull()
   })
 
-  it('draws the shear-rate fit but works the level-off out against speed, so the axis never changes the result', () => {
+  it('works the level-off out against speed even when displaying effective shear rate', () => {
     // Exact power law in shear rate s = 1 / fillTime: viscosity = 500 + 240 · s^−1.2.
     const fillTimes = [4, 2, 1, 0.67, 0.5, 0.4]
     const speeds = [10, 20, 40, 60, 80, 100]
@@ -81,12 +50,8 @@ describe('viscosity curve', () => {
     const r = viscosityCurve({ ratio: 1, xAxis: 'shear', rows })
     const bySpeed = viscosityCurve({ ratio: 1, rows })
     expect(r.xAxis).toBe('shear')
-    expect(r.fit!.floor).toBeCloseTo(500, 3)
-    expect(r.fit!.m).toBeCloseTo(1.2, 4)
-    expect(r.fit!.r2).toBeCloseTo(1, 9)
     expect(bySpeed.flatSpeed).not.toBeNull()
     expect(r.flatSpeed).toBe(bySpeed.flatSpeed)
-    expect(r.basis).toBe(bySpeed.basis)
     // The shear-rate marker is the shear rate interpolated at that speed.
     const i = rows.findIndex((x) => x.speed >= r.flatSpeed!)
     expect(r.flatFrom!).toBeGreaterThanOrEqual(1 / fillTimes[i - 1])
@@ -100,12 +65,10 @@ describe('viscosity curve', () => {
   ].map(([inS, ft, psi]) => ({ speed: inS * 25.4, fillTime: ft, pressure: psi / 14.503773773 }))
 
   it('gives the same level-off speed on either axis for Kulkarni Table 8.1', () => {
-    for (const fit of [true, false]) {
-      const a = viscosityCurve({ ratio: 10.5, fit, rows: KULKARNI_8_1 })
-      const b = viscosityCurve({ ratio: 10.5, fit, xAxis: 'shear', rows: KULKARNI_8_1 })
-      expect(a.flatSpeed).not.toBeNull()
-      expect(b.flatSpeed).toBe(a.flatSpeed)
-    }
+    const a = viscosityCurve({ ratio: 10.5, rows: KULKARNI_8_1 })
+    const b = viscosityCurve({ ratio: 10.5, xAxis: 'shear', rows: KULKARNI_8_1 })
+    expect(a.flatSpeed).not.toBeNull()
+    expect(b.flatSpeed).toBe(a.flatSpeed)
   })
 
   it('picks the Wareham & Ratzlaff speed from Johnson Figure 11.5 (5.1 in/s)', () => {
@@ -124,7 +87,6 @@ describe('viscosity curve', () => {
   it('tracks distinct rowIndex values when duplicate speed and fillTime rows are present', () => {
     const r = viscosityCurve({
       ratio: 1,
-      fit: false,
       rows: [
         { speed: 20, fillTime: 2, pressure: 500 },
         { speed: 20, fillTime: 2, pressure: 450 },
@@ -194,7 +156,7 @@ describe('pressure drop', () => {
 describe('gate seal', () => {
   it('reads Kulkarni Table 8.6 as sealed at 6 s with about 1 s added (p205)', () => {
     const rows = [12.98, 13.26, 13.84, 14.06, 14.12, 14.23, 14.23, 14.23].map((weight, i) => ({ time: i + 1, weight }))
-    const r = gateSeal({ rows, fit: false })
+    const r = gateSeal({ rows })
     expect(r.sealTime).toBe(6)
     expect(r.suggested).toBe(7)
   })
@@ -203,49 +165,27 @@ describe('gate seal', () => {
     const c1 = [30.1, 30.6, 30.9, 31.0, 31.01, 31.005, 31.01, 31.01]
     const c2 = [29.5, 30.0, 30.4, 30.7, 30.9, 31.0, 31.0, 31.0]
     const rows = c1.map((w, i) => ({ time: i + 1, weight: w, others: [c2[i]] }))
-    const r = gateSeal({ rows, fit: false }, 2)
+    const r = gateSeal({ rows }, 2)
     expect(r.cavities.map((c) => c.sealTime)).toEqual([4, 6])
     expect(r.governing).toBe(1)
     expect(r.sealTime).toBe(6)
     expect(r.suggested).toBe(7)
     // Older single-weight files still read as one cavity.
-    expect(gateSeal({ rows: rows.map(({ time, weight }) => ({ time, weight })), fit: false }, 2).cavities).toHaveLength(1)
+    expect(gateSeal({ rows: rows.map(({ time, weight }) => ({ time, weight })) }, 2).cavities).toHaveLength(1)
   })
 
   const rows7 = [1, 2, 3, 4, 5, 6, 7].map((t, i) => ({ time: t, weight: [30.1, 30.6, 30.9, 31.0, 31.01, 31.005, 31.01][i] }))
   it('finds the hold time where weight stops rising and adds a margin', () => {
-    const r = gateSeal({ rows: rows7, fit: false })
+    const r = gateSeal({ rows: rows7 })
     expect(r.sealTime).toBe(4)
     expect(r.suggested).toBeCloseTo(5, 9)
     expect(r.stillRising).toBe(false)
-    expect(r.basis).toBe('data')
   })
 
   it('uses a custom sealed weight-change threshold', () => {
     const rows = [1, 2, 3, 4, 5, 6].map((t, i) => ({ time: t, weight: [30, 30.5, 30.9, 30.96, 30.99, 31][i] }))
-    expect(gateSeal({ rows, fit: false }).sealTime).toBe(5)
-    expect(gateSeal({ rows, fit: false, tolerance: 0.2 }).sealTime).toBe(4)
-    // The fitted curve moves the same way with the threshold.
-    expect(gateSeal({ rows, tolerance: 0.2 }).sealTime!).toBeLessThan(gateSeal({ rows }).sealTime!)
-  })
-
-  it('fits a freeze-off curve and reads the seal time from it', () => {
-    const r = gateSeal({ rows: rows7 })
-    expect(r.basis).toBe('fit')
-    expect(r.fit!.r2).toBeGreaterThan(0.99)
-    expect(r.fit!.sealed).toBeCloseTo(31.015, 2)
-    expect(r.sealTime!).toBeGreaterThan(3.5)
-    expect(r.sealTime!).toBeLessThan(4.5)
-    expect(r.suggested).toBeCloseTo(Math.ceil((r.sealTime! + 1) * 10 - 1e-9) / 10, 9)
-  })
-
-  it('reports a fitted seal time beyond the range tested as still rising', () => {
-    // Freezes off at 10 s, but only 1–5 s tested.
-    const w = (t: number) => { const g = 1 - Math.sqrt(Math.min(t, 10) / 10); return 31 - 3 * 10 * (g ** 3 / 3 - g ** 4 / 4) }
-    const r = gateSeal({ rows: [1, 2, 3, 4, 5].map((t) => ({ time: t, weight: w(t) })) })
-    expect(r.stillRising).toBe(true)
-    expect(r.sealTime).toBeNull()
-    expect(r.predicted!).toBeGreaterThan(5)
+    expect(gateSeal({ rows }).sealTime).toBe(5)
+    expect(gateSeal({ rows, tolerance: 0.2 }).sealTime).toBe(4)
   })
 
   it('says so when the weight is still rising', () => {
@@ -255,7 +195,7 @@ describe('gate seal', () => {
   })
 
   it('does not shift the seal time to the last row on slight downward scale noise', () => {
-    const r = gateSeal({ fit: false, rows: [1, 2, 3, 4].map((t, i) => ({ time: t, weight: [37.0, 38.0, 38.2, 38.1][i] })) })
+    const r = gateSeal({ rows: [1, 2, 3, 4].map((t, i) => ({ time: t, weight: [37.0, 38.0, 38.2, 38.1][i] })) })
     expect(r.stillRising).toBe(false)
     expect(r.sealTime).toBe(3)
   })
@@ -264,49 +204,32 @@ describe('gate seal', () => {
 describe('cooling time', () => {
   const rows = [8, 10, 12, 14, 16, 18].map((t, i) => ({ time: t, value: [52.2, 52.32, 52.39, 52.42, 52.43, 52.43][i] }))
   it('uses the spec when given', () => {
-    expect(coolingTime({ label: 'Boss', quantity: 'length', fit: false, specLow: 52.38, specHigh: 52.5, rows }).shortest).toBe(12)
+    expect(coolingTime({ label: 'Boss', quantity: 'length', specLow: 52.38, specHigh: 52.5, rows }).shortest).toBe(12)
   })
   it('falls back to where the value stops changing', () => {
-    const r = coolingTime({ label: 'Boss', quantity: 'length', fit: false, rows })
+    const r = coolingTime({ label: 'Boss', quantity: 'length', rows })
     expect(r.basis).toBe('stable')
     expect(r.shortest).toBe(14)
-  })
-  it('fits an exponential approach and solves for the spec crossing', () => {
-    // Exact curve: 52.45 − 0.4 · e^(−(t − 8)/3).
-    const exact = [8, 10, 12, 14, 16, 18].map((t) => ({ time: t, value: 52.45 - 0.4 * Math.exp(-(t - 8) / 3) }))
-    const r = coolingTime({ label: 'Boss', quantity: 'length', specLow: 52.4, rows: exact })
-    expect(r.source).toBe('fit')
-    expect(r.fit!.plateau).toBeCloseTo(52.45, 6)
-    expect(r.fit!.tau).toBeCloseTo(3, 4)
-    expect(r.shortest).toBe(Math.ceil((8 + 3 * Math.log(8)) * 10) / 10)
-    // Without a spec: settled once within 5% of the change, 3·ln 20 after the first time.
-    expect(coolingTime({ label: 'Boss', quantity: 'length', rows: exact }).shortest).toBe(Math.ceil((8 + 3 * Math.log(20)) * 10) / 10)
-    // A plateau outside the spec never gets there.
-    expect(coolingTime({ label: 'Boss', quantity: 'length', specLow: 52.5, rows: exact }).shortest).toBeNull()
   })
   it('handles a falling measurement against an upper limit', () => {
     const exact = [5, 10, 15, 20, 25].map((t) => ({ time: t, value: 1.2 + 2 * Math.exp(-(t - 5) / 6) }))
     const r = coolingTime({ label: 'Warp', quantity: 'length', specHigh: 1.5, rows: exact })
-    expect(r.shortest).toBe(Math.ceil((5 + 6 * Math.log(2 / 0.3)) * 10) / 10)
+    expect(r.shortest).toBe(20)
     expect(r.unbracketed).toBe(false)
   })
 
   it('flags when every tested cooling time is already in spec (unbracketed)', () => {
     const exact = [8, 10, 12, 14, 16, 18].map((t) => ({ time: t, value: 52.45 - 0.4 * Math.exp(-(t - 8) / 3) }))
-    // Rising curve with only an upper spec above the plateau never crosses the spec limit.
+    // Rising curve with only an upper spec above all points never crosses the spec limit.
     const r = coolingTime({ label: 'Boss', quantity: 'length', specHigh: 52.6, rows: exact })
     expect(r.shortest).toBe(8)
     expect(r.unbracketed).toBe(true)
   })
 
-  it('returns null when specLow is above specHigh for both fitted and raw modes', () => {
+  it('returns null when specLow is above specHigh', () => {
     const exact = [8, 10, 12, 14, 16, 18].map((t) => ({ time: t, value: 52.45 - 0.4 * Math.exp(-(t - 8) / 3) }))
-    const fitted = coolingTime({ label: 'Boss', quantity: 'length', specLow: 52.5, specHigh: 52.4, rows: exact })
-    expect(fitted.shortest).toBeNull()
-    expect(fitted.predicted).toBeNull()
-    const raw = coolingTime({ label: 'Boss', quantity: 'length', fit: false, specLow: 52.5, specHigh: 52.4, rows: exact })
-    expect(raw.shortest).toBeNull()
-    expect(raw.predicted).toBeNull()
+    const r = coolingTime({ label: 'Boss', quantity: 'length', specLow: 52.5, specHigh: 52.4, rows: exact })
+    expect(r.shortest).toBeNull()
   })
 })
 

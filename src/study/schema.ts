@@ -172,9 +172,6 @@ const guideBase = {
   customSettings: z.array(customSettingSchema).optional(),
 }
 
-/** `fit`: base the result on a fitted curve rather than the raw points (default true). */
-const fitFlag = { fit: z.boolean().optional() }
-
 /**
  * Pre-DOE studies (scientific molding). All values metric. Pressures are plastic pressures:
  * readings are multiplied by `ratio`, the intensification ratio (1 on presses that show plastic pressure).
@@ -184,7 +181,6 @@ export const guideSchema = z.object({
   viscosity: z
     .object({
       ...guideBase,
-      ...fitFlag,
       ratio: z.number().positive(),
       threshold: z.number().positive().optional(),
       xAxis: z.enum(['speed', 'shear']).optional(),
@@ -206,11 +202,10 @@ export const guideSchema = z.object({
     .optional(),
   pressureDrop: z.object({ ...guideBase, ratio: z.number().positive(), rows: z.array(z.object({ segment: z.string(), pressure: num })) }).optional(),
   /** `tolerance`: weight change, in percent of the maximum, that counts as sealed (default 0.1). Row `weight` is cavity 1; `others` holds cavities 2, 3, …. */
-  gateSeal: z.object({ ...guideBase, ...fitFlag, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })) }).optional(),
+  gateSeal: z.object({ ...guideBase, tolerance: z.number().positive().optional(), rows: z.array(z.object({ time: num, weight: num, others: z.array(num).optional() })) }).optional(),
   cooling: z
     .object({
       ...guideBase,
-      ...fitFlag,
       label: z.string(),
       quantity,
       specLow: z.number().optional(),

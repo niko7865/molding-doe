@@ -134,6 +134,8 @@ function conflictLabel(c: Conflict, study: Study): string {
         return `Molding study: ${title} — ${SETTINGS.find((s) => s.key === c.settingKey)?.label ?? c.settingKey}`
       case 'rows':
         return `Molding study: ${title} — measurements`
+      case 'series':
+        return `Molding study: ${title} — short-shot series`
       case 'notes':
         return `Molding study: ${title} — notes`
       case 'skipped':
@@ -164,7 +166,7 @@ function guideOptionSummary(entry: Record<string, unknown>, study: Study): strin
   if (entry.ratio !== undefined) parts.push(`ratio ${entry.ratio}`)
   if (entry.threshold !== undefined) parts.push(`threshold ${entry.threshold}%`)
   if (entry.xAxis !== undefined) parts.push(`x-axis ${entry.xAxis}`)
-  if (entry.fit !== undefined) parts.push(`fit ${entry.fit ? 'on' : 'off'}`)
+  if (entry.method !== undefined) parts.push(`method ${entry.method === 'wr' ? 'Wareham & Ratzlaff' : String(entry.method)}`)
   if (entry.allowable !== undefined) parts.push(`allowable ${entry.allowable}%`)
   if (entry.tolerance !== undefined) parts.push(`tolerance ${entry.tolerance}%`)
   if (entry.temperature !== undefined) parts.push(`${entry.temperature} temp`)
@@ -216,6 +218,18 @@ function guideRowPreview(studyKey: string, rows: unknown[], study: Study): strin
   return count
 }
 
+function guideSeriesPreview(rows: unknown[]): string {
+  const nonEmpty = rows.filter((r) => {
+    if (typeof r !== 'object' || r === null) return false
+    const sr = r as { fill?: unknown; weights?: unknown }
+    return (typeof sr.fill === 'number' && Number.isFinite(sr.fill)) || (Array.isArray(sr.weights) && sr.weights.some((v) => v !== null && v !== undefined))
+  })
+  const count = `${nonEmpty.length} row${nonEmpty.length === 1 ? '' : 's'}`
+  const first = nonEmpty[0] as { fill?: number | null } | undefined
+  if (!first) return count
+  return first.fill !== null && first.fill !== undefined ? `${count} (${first.fill}% fill…)` : count
+}
+
 function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): string {
   if (c.field === 'guide') {
     const entry = c[side]
@@ -240,6 +254,8 @@ function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): stri
         return guideOptionSummary(entry as Record<string, unknown>, study)
       case 'rows':
         return guideRowPreview(c.studyKey, 'rows' in entry && Array.isArray(entry.rows) ? entry.rows : [], study)
+      case 'series':
+        return guideSeriesPreview('series' in entry && Array.isArray(entry.series) ? entry.series : [])
     }
   }
   if (c.field === 'confirmation') {

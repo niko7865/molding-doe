@@ -166,6 +166,21 @@ export function guideSheets(study: Study): Sheet[] {
     }
   }
 
+  if (g.window && !g.window.skipped) {
+    const r = processWindow(g.window)
+    const all = [...r.good.map((x) => ({ ...x, outcome: 'good' })), ...r.bad]
+    if (all.length) {
+      const tempLabel = g.window.temperature === 'melt' ? 'Melt temperature' : 'Mold temperature'
+      out.push({
+        name: 'Process window',
+        rows: [
+          [withUnit(tempLabel, tUnit), withUnit('Hold pressure', pUnit), 'Outcome'],
+          ...all.map((p): Cell[] => [clean(toDisplay(p.temp, 'temperature', u)), clean(toDisplay(p.hold, 'pressure', u)), p.outcome]),
+        ],
+      })
+    }
+  }
+
   if (g.gateSeal && !g.gateSeal.skipped) {
     const gs = g.gateSeal
     const n = study.cavities
@@ -179,7 +194,7 @@ export function guideSheets(study: Study): Sheet[] {
             .sort((a, b) => a.time! - b.time!)
             .map((r): Cell[] => [clean(r.time!), ...Array.from({ length: n }, (_, c) => {
               const w = gateSealWeight(r, c)
-              return w === null ? '' : clean(toDisplay(w, 'mass', u))
+              return w === null ? null : clean(toDisplay(w, 'mass', u))
             })]),
         ],
       })
@@ -195,21 +210,6 @@ export function guideSheets(study: Study): Sheet[] {
         rows: [
           ['Cooling time (s)', withUnit(g.cooling.label || 'Measurement', cUnit)],
           ...r.points.map((p): Cell[] => [clean(p.time), clean(toDisplay(p.value, g.cooling!.quantity, u))]),
-        ],
-      })
-    }
-  }
-
-  if (g.window && !g.window.skipped) {
-    const r = processWindow(g.window)
-    const all = [...r.good.map((x) => ({ ...x, outcome: 'good' })), ...r.bad]
-    if (all.length) {
-      const tempLabel = g.window.temperature === 'melt' ? 'Melt temperature' : 'Mold temperature'
-      out.push({
-        name: 'Process window',
-        rows: [
-          [withUnit(tempLabel, tUnit), withUnit('Hold pressure', pUnit), 'Outcome'],
-          ...all.map((p): Cell[] => [clean(toDisplay(p.temp, 'temperature', u)), clean(toDisplay(p.hold, 'pressure', u)), p.outcome]),
         ],
       })
     }

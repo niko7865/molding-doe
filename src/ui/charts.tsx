@@ -1,4 +1,4 @@
-import { useMemo, useState, type PointerEvent, type ReactNode } from 'react'
+import { useId, useMemo, useState, type PointerEvent, type ReactNode } from 'react'
 import { fmt, ticks } from './chartUtils'
 
 /** Small SVG charts for the analysis view. Colors come from the --viz-* tokens in index.css. */
@@ -224,7 +224,6 @@ export function ScatterChart({
   xTicks,
   tooltip,
   box,
-  curve,
 }: {
   title: string
   points: ScatterPoint[]
@@ -246,15 +245,13 @@ export function ScatterChart({
   tooltip?: (p: ScatterPoint) => string
   /** Outlined region, e.g. a suggested range for two factors. */
   box?: { x: [number, number]; y: [number, number]; label: string }
-  /** Fitted curve, drawn as a smooth line under the points. */
-  curve?: { x: number; y: number }[]
 }) {
   const [hover, setHover] = useState<Hover | null>(null)
   const height = 300
   if (!points.length) return null
   const bandValues = (band ?? []).flatMap((v) => (v === undefined ? [] : [v]))
   const [xl, xh] = extent([...points.map((p) => p.x), ...(vline ? [vline.x] : [])])
-  const [yl, yh] = extent([...points.map((p) => p.y), ...(curve ?? []).map((p) => p.y), ...(zeroLine ? [0] : []), ...bandValues])
+  const [yl, yh] = extent([...points.map((p) => p.y), ...(zeroLine ? [0] : []), ...bandValues])
   const x = scale(xl, xh, PAD.left, W - PAD.right)
   const y = scale(yl, yh, height - PAD.bottom, PAD.top)
   const xt = xTicks ?? ticks(xl, xh)
@@ -295,7 +292,6 @@ export function ScatterChart({
         </g>
       )}
       {connect && <polyline points={ordered.map((p) => `${x(p.x)},${y(p.y)}`).join(' ')} className="line s1" />}
-      {curve && curve.length > 1 && <polyline points={curve.map((p) => `${x(p.x)},${clampY(y(p.y))}`).join(' ')} className="line s1" />}
       {zeroLine && <line x1={PAD.left} x2={W - PAD.right} y1={y(0)} y2={y(0)} className="ref" />}
       {line && <line x1={x(line[0].x)} x2={x(line[1].x)} y1={clampY(y(line[0].y))} y2={clampY(y(line[1].y))} className="fit-line" />}
       {points.map((p, i) => {
@@ -612,6 +608,7 @@ export function SurfaceChart({
   format?: (v: number, axis: 'x' | 'y') => string
 }) {
   const [angle, setAngle] = useState(35)
+  const arrowId = useId()
   const n = 16
   const grid: number[][] = []
   for (let i = 0; i <= n; i++) {
@@ -670,13 +667,13 @@ export function SurfaceChart({
       <div className="chart-box">
         <svg className="surface-svg" viewBox={`0 0 ${W} ${height}`} role="img" aria-label={`${title}: ${zLabel ?? 'values'} from ${fmt(lo)} to ${fmt(hi)}; ${xLabel} from ${format(xRange[0], 'x')} to ${format(xRange[1], 'x')}; ${yLabel} from ${format(yRange[0], 'y')} to ${format(yRange[1], 'y')}`}>
           <defs>
-            <marker id="surface-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <marker id={arrowId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" className="surface-arrowhead" />
             </marker>
           </defs>
           <polygon points={base.map((p) => p.join(',')).join(' ')} className="surface-base" />
           {[xAxis, yAxis, zAxis].map((ax, i) => (
-            <line key={i} x1={ax[0][0]} y1={ax[0][1]} x2={ax[1][0]} y2={ax[1][1]} className="surface-axis" markerEnd="url(#surface-arrow)" />
+            <line key={i} x1={ax[0][0]} y1={ax[0][1]} x2={ax[1][0]} y2={ax[1][1]} className="surface-axis" markerEnd={`url(#${arrowId})`} />
           ))}
           {lines.map((pts, i) => (
             <polyline key={i} points={pts} className="surface-line" />

@@ -13,13 +13,7 @@ export function guideSummary(study: Study, key: GuideKey): string {
     case 'viscosity': {
       const r = viscosityCurve(g!.viscosity!, maxPressure(study))
       const byShear = r.xAxis === 'shear'
-      const how = r.basis === 'fit' ? `, fitted curve, R² ${r.fit!.r2.toFixed(3)}` : ''
-      const stepDesc =
-        r.method === 'wr'
-          ? 'Wareham & Ratzlaff rule'
-          : r.basis === 'fit'
-            ? `under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}% per +50% speed${how}`
-            : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`
+      const stepDesc = r.method === 'wr' ? 'Wareham & Ratzlaff rule' : `steps under ${g!.viscosity!.threshold ?? DEFAULT_FLAT_THRESHOLD}%`
       const where =
         r.flatFrom === null
           ? ''
@@ -51,9 +45,8 @@ export function guideSummary(study: Study, key: GuideKey): string {
     case 'gateSeal': {
       const r = gateSeal(g!.gateSeal!, study.cavities)
       const which = r.cavities.length > 1 ? ` (cavity ${r.cavities[r.governing].cavity + 1}, the last to seal)` : ''
-      const how = r.basis === 'fit' ? ` (fitted freeze-off curve, R² ${r.fit!.r2.toFixed(3)})` : ''
-      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${which}${how}; suggested hold time ${fmt(r.suggested!)} s.`
-      return r.predicted !== null ? `Gate had not sealed at the hold times tested; the fitted curve predicts about ${fmt(r.predicted)} s.` : 'Gate had not sealed at the hold times tested.'
+      if (r.sealTime !== null) return `Gate seals at about ${fmt(r.sealTime)} s${which}; suggested hold time ${fmt(r.suggested!)} s.`
+      return 'Gate had not sealed at the hold times tested.'
     }
     case 'cooling': {
       const c = g!.cooling!
@@ -61,13 +54,12 @@ export function guideSummary(study: Study, key: GuideKey): string {
         return 'Spec limits are inverted (spec low is above spec high).'
       }
       const r = coolingTime(c)
-      const how = r.source === 'fit' ? ` (fitted curve, R² ${r.fit!.r2.toFixed(3)})` : ''
       if (r.shortest !== null) {
         return r.unbracketed
-          ? `Every tested cooling time from ${fmt(r.shortest)} s was already in spec${how}; test shorter times or check stability.`
-          : `Shortest acceptable cooling time about ${fmt(r.shortest)} s${how}.`
+          ? `Every tested cooling time from ${fmt(r.shortest)} s was already in spec; test shorter times or check stability.`
+          : `Shortest acceptable cooling time about ${fmt(r.shortest)} s.`
       }
-      return r.predicted !== null ? `No acceptable cooling time in the range tested; the fitted curve predicts about ${fmt(r.predicted)} s.` : 'No acceptable cooling time found in the range tested.'
+      return 'No acceptable cooling time found in the range tested.'
     }
     case 'window': {
       const r = processWindow(g!.window!)

@@ -11,14 +11,12 @@ import {
   DEFAULT_SEAL_TOLERANCE,
   gateSeal,
   gateSealWeight,
-  MIN_FIT_R2,
   pressureDrop,
   processWindow,
   viscosityCurve,
   type GuideKey,
   type GuideStatus,
 } from '../guide/studies'
-import { sampleCurve, type CurveFit } from '../stats/curves'
 import { fullRange, TEMPERATURE_PRESETS, type TemperatureKind } from '../study/material'
 import { FACTOR_PRESETS, factorFromPreset } from '../study/presets'
 import { doeEnabled, plasticPressureFactor, type Guide, type Study } from '../study/schema'
@@ -107,37 +105,6 @@ function RatioField<K extends 'viscosity' | 'pressureDrop'>({ study, ws, k }: { 
 
 const pct = (v: number) => `${Number(v.toPrecision(6))}%`
 
-type FitKey = 'viscosity' | 'gateSeal' | 'cooling'
-
-/** Turns the curve fit on or off for a study (on by default). */
-function FitToggle<K extends FitKey>({ study, ws, k, hint }: { study: Study; ws: Workspace; k: K; hint: string }) {
-  const g = study.guide?.[k] ?? DEFAULTS[k](study)
-  return (
-    <div className="row">
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={g.fit !== false}
-          onChange={(e) => patchGuide(ws, k, DEFAULTS[k](study), (x) => ({ ...x, fit: e.target.checked ? undefined : false }))}
-        />
-        Fit a curve
-      </label>
-      <span className="muted small grow">{hint}</span>
-    </div>
-  )
-}
-
-/** One line on the fitted model and how well it fits. */
-function FitNote({ fit, model, used }: { fit: CurveFit | null; model: string; used: boolean }) {
-  if (!fit) return null
-  return (
-    <p className="muted small">
-      Fitted curve: {model}. R² = {fit.r2.toFixed(3)}.
-      {!used && (fit.r2 < MIN_FIT_R2 ? ` That is below ${MIN_FIT_R2}, so the result uses the measured points instead.` : ' The curve doesn’t have the expected shape, so the result uses the measured points instead.')}
-    </p>
-  )
-}
-
 /** A positive percentage setting, such as a study's pass/fail threshold. */
 function PercentField({ label, value, units, onChange, hint }: { label: string; value: number; units: Study['units']; onChange: (v: number) => void; hint: string }) {
   return (
@@ -216,9 +183,6 @@ function ViscosityResultView({ study }: { study: Study }) {
   const limited = r.points.filter((p) => p.pressureLimited)
   const limitedFrom = limited[0]
   const reliable = r.points.filter((p) => !p.pressureLimited)
-  const fitPoints = reliable.length >= 3 ? reliable : r.points
-  const fitXs = fitPoints.map((p) => (byShear ? p.shearRate : p.speed))
-  const fitted = r.basis === 'fit'
   const flatLabel =
     r.flatFrom === null
       ? ''
@@ -239,28 +203,11 @@ function ViscosityResultView({ study }: { study: Study }) {
         xLabel={byShear ? 'Effective shear rate, 1 / fill time (1/s)' : `Injection speed (${unitLabel('speed', study.units)})`}
         yLabel={`Relative viscosity (${viscosityUnit(study)})`}
         legend={limited.length > 0 ? ['Usable', 'Pressure-limited'] : undefined}
-        connect={!r.fit}
-        curve={
-          r.fit
-            ? sampleCurve(r.fit.predict, Math.min(...fitXs), Math.max(...fitXs)).map((p) => ({
-                x: byShear ? p.x : toDisplay(p.x, 'speed', study.units),
-                y: visc(p.y),
-              }))
-            : undefined
-        }
+        connect
         vline={
           r.flatFrom !== null
             ? { x: byShear ? r.flatFrom : toDisplay(r.flatFrom, 'speed', study.units), label: 'Levels off' }
             : undefined
-        }
-      />
-      <FitNote
-        fit={r.fit}
-        used={fitted}
-        model={
-          r.fit
-            ? `power law in ${byShear ? 'shear rate' : 'injection speed'} (exponent −${r.fit.m.toFixed(2)}) leveling toward ${fmt(visc(r.fit.floor))} ${viscosityUnit(study)}`
-            : ''
         }
       />
       <Suggestion>
@@ -268,9 +215,7 @@ function ViscosityResultView({ study }: { study: Study }) {
           ? `${
               r.method === 'wr'
                 ? `By the Wareham & Ratzlaff rule (Johnson eq. 11.5), the curve falls to ${fmt(visc(r.selectedViscosity!))} ${viscosityUnit(study)}, 2.5% of its range above the minimum, at ${flatLabel}.`
-                : fitted
-                  ? `On the fitted curve, viscosity levels off from ${flatLabel}: a 50% faster speed changes it by less than ${pct(g.threshold ?? DEFAULT_FLAT_THRESHOLD)}.`
-                  : `Viscosity levels off from ${flatLabel}: each faster step changes it by less than ${pct(g.threshold ?? DEFAULT_FLAT_THRESHOLD)}.`
+                : `Viscosity levels off from ${flatLabel}: each faster step changes it by less than ${pct(g.threshold ?? DEFAULT_FLAT_THRESHOLD)}.`
             } Set the injection speed close to this knee. Go faster only if the part needs it: inject as fast as needed, not as fast as possible, and back off for burns, jetting, gate blush or flash.`
           : r.method === 'wr'
             ? r.points.length >= 3
@@ -288,7 +233,7 @@ function ViscosityResultView({ study }: { study: Study }) {
       {limitedFrom !== undefined && (
         <Suggestion tone="warn">
           From {byShear ? `${fmt(limitedFrom.shearRate)} 1/s (${formatValue(limitedFrom.speed, 'speed', study)})` : formatValue(limitedFrom.speed, 'speed', study)} the peak pressure is at or above 90% of the press maximum, so the press may not hold the set speed there
-          {reliable.length >= 3 ? ' and those points are excluded from the curve fit and level-off check.' : ' and the curve isn’t reliable.'}
+          {reliable.length >= 3 ? ' and those points are excluded from the level-off check.' : ' and the curve isn’t reliable.'}
         </Suggestion>
       )}
     </>
@@ -299,7 +244,6 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
   const g = study.guide?.viscosity ?? DEFAULTS.viscosity(study)
   const r = viscosityCurve(g, maxPressure(study))
   const xAxis = g.xAxis ?? 'speed'
-  const byShear = xAxis === 'shear'
   type Row = (typeof g.rows)[number]
   const set = (rows: Row[]) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, rows }))
   const method = g.method ?? 'step'
@@ -326,7 +270,7 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
           value={g.threshold ?? DEFAULT_FLAT_THRESHOLD}
           units={study.units}
           onChange={(threshold) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, threshold }))}
-          hint="Viscosity counts as leveled off once a 50% faster speed on the fitted curve (or each step without a fit) changes it by less than this. 10% is typical. Worked out against injection speed whichever axis is shown."
+          hint="Viscosity counts as leveled off once each faster step changes it by less than this. 10% is typical. Worked out against injection speed whichever axis is shown."
         />
       ) : (
         <p className="muted small">Picks the speed where relative viscosity falls to its minimum plus 2.5% of its range (Wareham &amp; Ratzlaff, SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection Molding, eq. 11.5). Run speeds each about 2/3 of the one before, down to a fill time of 10 s or 40 times the fastest.</p>
@@ -363,12 +307,6 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
           </div>
         </fieldset>
       </div>
-      <FitToggle
-        study={study}
-        ws={ws}
-        k="viscosity"
-        hint={`Fits viscosity = floor + k · (${byShear ? '1/fill time' : 'speed'})^−m (with floor ≥ 0) to draw the curve. The level-off change is evaluated on the fitted speed curve over a fixed +50% step, so row spacing or one noisy reading doesn’t move the result. Needs four usable points.`}
-      />
       <ViscosityResultView study={{ ...study, guide: { ...study.guide, viscosity: g } }} />
     </>
   )
@@ -628,11 +566,6 @@ function GateSealResultView({ study }: { study: Study }) {
   const r = gateSeal(g, study.cavities)
   if (r.points.length < 3) return <p className="muted">Enter at least three hold times with weights.</p>
   const mass = (v: number) => toDisplay(v, 'mass', study.units)
-  const first = r.points[0].time
-  const last = r.points.at(-1)!.time
-  // Extend the curve to a predicted seal time beyond the range tested, within reason.
-  const end = r.predicted !== null ? Math.min(r.predicted * 1.1, last * 2) : last
-  const fitted = r.basis === 'fit'
   const multi = r.cavities.length > 1
   const sealed = r.cavities.filter((c) => c.sealTime !== null && !c.stillRising)
   const spread = sealed.length > 1 ? Math.max(...sealed.map((c) => c.sealTime!)) - Math.min(...sealed.map((c) => c.sealTime!)) : 0
@@ -643,17 +576,13 @@ function GateSealResultView({ study }: { study: Study }) {
         points={r.cavities.flatMap((cav, i) => cav.points.map((p) => ({ x: p.time, y: mass(p.weight), highlight: i === r.governing, label: multi ? `Cavity ${cav.cavity + 1}` : undefined })))}
         xLabel="Hold time (s)"
         yLabel={`Part weight (${unitLabel('mass', study.units)})`}
-        connect={!r.fit && !multi}
-        curve={r.fit ? sampleCurve(r.fit.predict, first, end).map((p) => ({ x: p.x, y: mass(p.y) })) : undefined}
-        vline={r.sealTime !== null ? { x: r.sealTime, label: 'Gate sealed' } : r.predicted !== null && r.predicted <= end ? { x: r.predicted, label: 'Predicted seal' } : undefined}
+        connect={!multi}
+        vline={r.sealTime !== null ? { x: r.sealTime, label: 'Gate sealed' } : undefined}
       />
-      <FitNote fit={r.fit} used={fitted} model={r.fit ? `gate freeze-off, sealed weight ${formatValue(r.fit.sealed, 'mass', study)}` : ''} />
       <Suggestion tone={r.stillRising ? 'warn' : 'info'}>
         {r.stillRising
-          ? r.predicted !== null
-            ? `The weight is still rising at the longest hold time tested. The fitted curve predicts the gate seals at about ${fmt(r.predicted)} s; add hold times past that to confirm.`
-            : 'The weight is still rising at the longest hold time tested, so the gate hasn’t sealed. Add longer hold times.'
-          : `The gate seals at about ${fmt(r.sealTime!)} s (the ${fitted ? 'fitted ' : ''}weight stays within ${pct(g.tolerance ?? DEFAULT_SEAL_TOLERANCE)} of its ${fitted ? 'sealed value' : 'maximum'} from there). Use a hold time of about ${fmt(r.suggested!)} s, which adds a margin of at least 1 s, and take the same time off cooling if you lengthen hold. If you run a DOE, keep hold time out of it for a cold runner, or range it above the seal time.`}
+          ? 'The weight is still rising at the longest hold time tested, so the gate hasn’t sealed. Add longer hold times.'
+          : `The gate seals at about ${fmt(r.sealTime!)} s (the weight stays within ${pct(g.tolerance ?? DEFAULT_SEAL_TOLERANCE)} of its maximum from there). Use a hold time of about ${fmt(r.suggested!)} s, which adds a margin of at least 1 s, and take the same time off cooling if you lengthen hold. If you run a DOE, keep hold time out of it for a cold runner, or range it above the seal time.`}
       </Suggestion>
       {multi && (
         <p className="muted small">
@@ -705,7 +634,6 @@ function GateSealStudy({ study, ws }: { study: Study; ws: Workspace }) {
           })),
         ]}
       />
-      <FitToggle study={study} ws={ws} k="gateSeal" hint="Fits a gate freeze-off curve (the frozen layer in the gate grows with the square root of time) and reads the seal time from it rather than from the nearest hold time tested. Needs four hold times." />
       <GateSealResultView study={{ ...study, guide: { ...study.guide, gateSeal: g } }} />
     </>
   )
@@ -720,10 +648,6 @@ function CoolingResultView({ study }: { study: Study }) {
   if (r.points.length < 3) return <p className="muted">Enter at least three cooling times with measurements.</p>
   const d = (v: number | undefined) => (v === undefined ? undefined : toDisplay(v, g.quantity, study.units))
   const unit = unitLabel(g.quantity, study.units)
-  const first = r.points[0].time
-  const last = r.points.at(-1)!.time
-  const end = r.predicted !== null ? Math.min(r.predicted * 1.1, last * 2) : last
-  const fitted = r.source === 'fit'
   const invalidSpec = g.specLow !== undefined && g.specHigh !== undefined && g.specLow > g.specHigh
   return (
     <>
@@ -732,35 +656,23 @@ function CoolingResultView({ study }: { study: Study }) {
         points={r.points.map((p) => ({ x: p.time, y: d(p.value)!, highlight: true }))}
         xLabel="Cooling time (s)"
         yLabel={unit ? `${g.label || 'Measurement'} (${unit})` : g.label || 'Measurement'}
-        connect={!r.fit}
-        curve={r.fit ? sampleCurve(r.fit.predict, first, end).map((p) => ({ x: p.x, y: d(p.y)! })) : undefined}
+        connect
         band={!invalidSpec && (g.specLow !== undefined || g.specHigh !== undefined) ? [d(g.specLow), d(g.specHigh)] : undefined}
-        vline={r.shortest !== null ? { x: r.shortest, label: 'Shortest' } : r.predicted !== null && r.predicted <= end ? { x: r.predicted, label: 'Predicted' } : undefined}
-      />
-      <FitNote
-        fit={r.fit}
-        used={fitted}
-        model={r.fit ? `exponential approach to ${formatValue(r.fit.plateau, g.quantity, study)}, time constant ${fmt(r.fit.tau)} s` : ''}
+        vline={r.shortest !== null ? { x: r.shortest, label: 'Shortest' } : undefined}
       />
       {invalidSpec ? (
         <Suggestion tone="warn">Spec low is above spec high. Fix the spec limits to find the shortest cooling time.</Suggestion>
       ) : (
         <Suggestion tone={r.shortest === null || r.unbracketed ? 'warn' : 'info'}>
           {r.shortest === null
-            ? r.predicted !== null
-              ? `The fitted curve ${r.basis === 'spec' ? 'enters the spec' : 'settles'} at about ${fmt(r.predicted)} s, past the longest time tested. Add longer cooling times to confirm.`
-              : r.basis === 'spec'
-                ? fitted
-                  ? 'The fitted curve levels off outside the spec, so no cooling time will bring it in. Check the measurement, or the issue is not cooling.'
-                  : 'Even the longest cooling time tested is out of spec. Check the measurement, or the issue is not cooling.'
-                : 'The measurement keeps changing at the longest time tested. Add longer cooling times.'
+            ? r.basis === 'spec'
+              ? 'Even the longest cooling time tested is out of spec. Check the measurement, or the issue is not cooling.'
+              : 'The measurement keeps changing at the longest time tested. Add longer cooling times.'
             : r.basis === 'spec'
               ? r.unbracketed
                 ? `Every cooling time tested from ${fmt(r.shortest)} s was already inside the spec, so the spec boundary was not crossed. Test shorter cooling times or check when the measurement settles before reducing cycle time.`
-                : `From ${fmt(r.shortest)} s ${fitted ? 'the fitted curve stays' : 'every longer cooling time is'} in spec. Use about ${fmt(r.shortest)} s or a little more for margin.`
-              : fitted
-                ? `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its change from the final value on the fitted curve). Add a spec to judge against your tolerance.`
-                : `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its range from the final value). Add a spec to judge against your tolerance.`}
+                : `From ${fmt(r.shortest)} s every longer cooling time is in spec. Use about ${fmt(r.shortest)} s or a little more for margin.`
+              : `The measurement settles from about ${fmt(r.shortest)} s (within 5% of its range from the final value). Add a spec to judge against your tolerance.`}
         </Suggestion>
       )}
     </>
@@ -810,7 +722,6 @@ function CoolingStudy({ study, ws }: { study: Study; ws: Workspace }) {
           { label: g.label || 'Measurement', quantity: g.quantity, get: (x) => x.value, set: (x, v) => ({ ...x, value: v }) },
         ]}
       />
-      <FitToggle study={study} ws={ws} k="cooling" hint="Fits an exponential approach to a final value (how a part cools in the mold) and solves for the time the curve enters the spec or settles. Needs four cooling times." />
       <CoolingResultView study={{ ...study, guide: { ...study.guide, cooling: g } }} />
     </>
   )

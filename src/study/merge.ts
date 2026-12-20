@@ -2,7 +2,7 @@ import type { GuideKey } from '../guide/studies'
 import type { CustomSetting, Guide, Run, Study } from './schema'
 import { GUIDE_ORDER } from './settings'
 
-export type GuideConflictPart = 'rows' | 'notes' | 'skipped' | 'setting' | 'customSettings' | 'options'
+export type GuideConflictPart = 'rows' | 'series' | 'notes' | 'skipped' | 'setting' | 'customSettings' | 'options'
 
 /**
  * One field where the two copies disagree and neither side is empty.
@@ -25,7 +25,7 @@ export interface MergeResult {
 
 export class MergeError extends Error {}
 
-const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'fit', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
+const GUIDE_OPTION_KEYS = ['ratio', 'threshold', 'xAxis', 'method', 'allowable', 'tolerance', 'label', 'quantity', 'specLow', 'specHigh', 'temperature'] as const
 
 function sameNum(a: number | null | undefined, b: number | null | undefined): boolean {
   if (a == null && b == null) return true
@@ -162,7 +162,7 @@ function mergeGuideEntry(
       next[part] = theirs[part]
       filled++
     } else if (myHasRows && theirHasRows && !sameRows(myRows, theirRows)) {
-      conflicts.push({ field: 'guide', studyKey: key, part: 'rows', mine: myEntry, theirs: theirEntry })
+      conflicts.push({ field: 'guide', studyKey: key, part, mine: myEntry, theirs: theirEntry })
     }
   }
 
@@ -329,7 +329,9 @@ export function resolveConflict(study: Study, conflict: Conflict, pick: 'mine' |
         break
       case 'rows':
         current.rows = theirs.rows
-        if (theirs.series !== undefined) current.series = theirs.series
+        break
+      case 'series':
+        current.series = theirs.series
         break
       case 'customSettings':
         current.customSettings = theirs.customSettings
