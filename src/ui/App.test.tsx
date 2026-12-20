@@ -1,15 +1,83 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { IndexedDbStudyStore } from '../study/storage'
 import App from '../App'
 
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  sessionStorage.clear()
+  vi.restoreAllMocks()
 })
 
 describe('App UI integration', () => {
+  it('groups optional DOE steps and offers setup from an empty section', () => {
+    render(<App />)
+    expect(screen.getByText(/Run the 7 molding studies/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /DOE \(optional\)/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start or open a study' }))
+    expect(screen.getByLabelText('Study name')).toBeTruthy()
+  })
+
+  it('focuses the next study, preserves editing focus and resumes from the compact selector', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    const field = screen.getByRole('spinbutton', { name: 'Injection speed, row 1 (mm/s)' })
+    field.focus()
+    fireEvent.change(field, { target: { value: '20' } })
+    expect(document.activeElement).toBe(field)
+    fireEvent.click(screen.getByRole('button', { name: /Next: Cavity balance/ }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Cavity balance' }))
+    fireEvent.change(screen.getByLabelText('Active molding study'), { target: { value: 'gateSeal' } })
+    fireEvent.change(screen.getByLabelText('Workflow step'), { target: { value: 'study' } })
+    fireEvent.change(screen.getByLabelText('Workflow step'), { target: { value: 'guide' } })
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Gate seal' }))
+  })
+
+  it('keeps the guide selection separate for each project and leads to qualification without DOE', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    fireEvent.change(screen.getByLabelText('Active molding study'), { target: { value: 'cooling' } })
+    fireEvent.click(screen.getByRole('button', { name: /1\s*Study/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.change(screen.getByLabelText('Study name'), { target: { value: 'New mold' } })
+    fireEvent.click(screen.getByRole('button', { name: 'New study' }))
+    fireEvent.click(screen.getByRole('button', { name: /Next: Molding studies/ }))
+    expect(screen.getByRole('heading', { name: 'Viscosity curve' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Active molding study'), { target: { value: 'screwRecovery' } })
+    fireEvent.click(screen.getByRole('button', { name: /Next: Qualification/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Next: Report/ }))
+    expect(screen.queryByRole('link', { name: 'Analysis' })).toBeNull()
+    expect(screen.getByRole('link', { name: /Qualification & sign-off/ })).toBeTruthy()
+  })
+
+  it('moves focus to changed run settings in both directions', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    fireEvent.click(screen.getByRole('button', { name: /4\s*Run/ }))
+    fireEvent.click(screen.getByRole('button', { name: '1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next →' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Run 2 of/ }))
+    fireEvent.click(screen.getByRole('button', { name: '← Previous' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: /Run 1 of/ }))
+  })
+
+  it('shows failed autosaves in Run and clears the alert only after a successful save', async () => {
+    vi.spyOn(IndexedDbStudyStore.prototype, 'save').mockRejectedValueOnce(new Error('Quota exceeded'))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+    fireEvent.click(screen.getByRole('button', { name: /4\s*Run/ }))
+    fireEvent.click(screen.getByRole('button', { name: '1' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Quota exceeded')
+    expect(screen.getByRole('button', { name: 'Save study file' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'retry' } })
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(await screen.findByText('Saved in this browser')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('validates inverted cooling specs in the demo study', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
@@ -77,7 +145,15 @@ describe('App UI integration', () => {
     expect(screen.getByRole('heading', { name: 'Qualification flow' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'One-page process sheet' })).toBeTruthy()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Process tolerances' }))
+    expect(screen.getByRole('tab', { name: 'Tolerances' }).getAttribute('aria-selected')).toBe('true')
+
     fireEvent.click(screen.getByRole('button', { name: /7\s*Report/ }))
+    for (const link of screen.getAllByRole('link')) {
+      expect(document.querySelector(link.getAttribute('href')!)).toBeTruthy()
+    }
+    fireEvent.click(screen.getByLabelText('Run table'))
+    expect(screen.queryByRole('link', { name: 'Results' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'Molding studies' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Optimum and confirmation' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Mold qualification' })).toBeTruthy()

@@ -33,6 +33,10 @@ function clearLastStudyId() {
   }
 }
 
+function downloadStudy(study: Study) {
+  downloadBlob(serializeStudy(study), 'application/json', studyFileName(study))
+}
+
 export interface MergeReport {
   fileName: string
   filled: number
@@ -46,6 +50,8 @@ export interface MergeReport {
 export function useWorkspace() {
   const { store, persistent } = useMemo(() => openStudyStore(), [])
   const [study, setStudy] = useState<Study | null>(null)
+  const [saved, setSaved] = useState<Study | null>(null)
+  const [saveFailure, setSaveFailure] = useState<{ study: Study; message: string } | null>(null)
   const [recent, setRecent] = useState<StudySummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [mergeReport, setMergeReport] = useState<MergeReport | null>(null)
@@ -67,7 +73,14 @@ export function useWorkspace() {
     const s = pendingStudy.current
     if (s) {
       pendingStudy.current = null
-      store.save(s).then(refreshRecent, (e) => setError(`Auto-save failed: ${String(e)}`))
+      store.save(s).then(
+        () => {
+          setSaved(s)
+          setSaveFailure((failure) => failure?.study.id === s.id ? null : failure)
+          refreshRecent()
+        },
+        (e) => setSaveFailure({ study: s, message: String(e) }),
+      )
     }
   }, [store, refreshRecent])
 
@@ -93,8 +106,10 @@ export function useWorkspace() {
     store.load(lastId).then(
       (s) => {
         if (cancelled || didInteract.current) return
-        if (s) setStudy(s)
-        else clearLastStudyId()
+        if (s) {
+          setStudy(s)
+          setSaved(s)
+        } else clearLastStudyId()
       },
       () => {
         if (!cancelled) clearLastStudyId()
@@ -109,40 +124,32 @@ export function useWorkspace() {
     (s: Study) => {
       pendingStudy.current = s
       if (pending.current) clearTimeout(pending.current)
-      pending.current = setTimeout(() => {
-        pending.current = null
-        const latest = pendingStudy.current
-        pendingStudy.current = null
-        if (latest) store.save(latest).then(refreshRecent, (e) => setError(`Auto-save failed: ${String(e)}`))
-      }, AUTOSAVE_DELAY_MS)
+      pending.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
     },
-    [store, refreshRecent],
+    [flush],
   )
+
+  // Schedule only committed edits. React can replay state updaters in development.
+  useEffect(() => {
+    if (study && didInteract.current) persist(study)
+  }, [study, persist])
 
   const open = useCallback(
     (s: Study) => {
       didInteract.current = true
+      flush()
       setLastStudyId(s.id)
       setStudy(s)
       setMergeReport(null)
       setError(null)
-      persist(s)
     },
-    [persist],
+    [flush],
   )
 
-  const update = useCallback(
-    (change: (s: Study) => Study) => {
-      didInteract.current = true
-      setStudy((prev) => {
-        if (!prev) return prev
-        const next = { ...change(prev), updatedAt: new Date().toISOString() }
-        persist(next)
-        return next
-      })
-    },
-    [persist],
-  )
+  const update = useCallback((change: (s: Study) => Study) => {
+    didInteract.current = true
+    setStudy((prev) => prev ? { ...change(prev), updatedAt: new Date().toISOString() } : null)
+  }, [])
 
   const create = useCallback((name: string) => open(createStudy(name)), [open])
   const openDemo = useCallback(() => open(demoStudy()), [open])
@@ -200,8 +207,7 @@ export function useWorkspace() {
   )
 
   const saveFile = useCallback(() => {
-    if (!study) return
-    downloadBlob(serializeStudy(study), 'application/json', studyFileName(study))
+    if (study) downloadStudy(study)
   }, [study])
 
   const close = useCallback(() => {
@@ -231,6 +237,12 @@ export function useWorkspace() {
     study,
     recent,
     persistent,
+    saved: persistent && study !== null && saved === study,
+    saveFailure,
+    saveBackup: () => {
+      if (saveFailure && saveFailure.study.id !== study?.id) downloadStudy(saveFailure.study)
+      else saveFile()
+    },
     error,
     mergeReport,
     dismissError: () => setError(null),

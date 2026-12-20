@@ -70,7 +70,26 @@ h1, h2 { margin: 0; line-height: 1.2; }
 .intro-steps, .intro-list { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; max-width: 75ch; }
 .intro-studies { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 4px; }
 
-main { display: grid; gap: 16px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.study-name { overflow-wrap: anywhere; }
+.topbar .save-status { margin-left: auto; color: var(--muted); }
+.save-status::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: currentColor; border-radius: 50%; vertical-align: 0.1em; }
+.save-status.saved::before { background: var(--accent); }
+.save-status.failed { color: var(--danger); }
+.save-warning { position: sticky; top: 0; z-index: 5; margin-bottom: 12px; overflow-wrap: anywhere; }
+.save-warning .btn { flex: none; }
+.compact-step { display: none; }
+h2[tabindex="-1"] { scroll-margin-top: 20px; }
+.shell:has(.save-warning) h2[tabindex="-1"] { scroll-margin-top: 110px; }
+h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+.card > *, .report-section > *, .row > *, .response, input, textarea, select { min-width: 0; }
+.card, .report-section { overflow-wrap: anywhere; }
+.segmented { max-width: 100%; }
+.segmented button { overflow-wrap: normal; }
+.response table input { min-width: 90px; }
+.response table th:not(:first-child), .response table td.num { text-align: center; }
+.runmode .table-wrap tr > :first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+.runmode .setpoints { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; display: grid; gap: 12px; min-width: 0; }
 .card h2 { font-size: 1.15rem; }
 .muted { color: var(--muted); }
@@ -215,7 +234,7 @@ details summary { cursor: pointer; min-height: 32px; }
 
 /* Molding studies */
 .guide { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 760px) { .guide { grid-template-columns: minmax(0, 1fr); } }
+
 .guide-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .guide-item { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; font: inherit; text-align: left; color: var(--text); background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
 .guide-item.active { border-color: var(--accent); background: var(--info-bg); }
@@ -227,7 +246,81 @@ details summary { cursor: pointer; min-height: 32px; }
 table.entry td { padding: 3px 6px; vertical-align: middle; }
 table.entry input, table.entry select { min-width: 90px; }
 
+.guide-progress { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.guide-nav select { display: none; }
+.method-details summary, .intro-steps summary { color: var(--accent); font-size: 0.9rem; font-weight: 600; padding-block: 6px; }
+.method-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; background: var(--bg); border-radius: 6px; }
+.result-headline { display: block; font-variant-numeric: tabular-nums; font-size: 1.15rem; margin-bottom: 4px; }
+.measurements th { white-space: normal; overflow-wrap: normal; }
+.measurements .link.danger { min-width: 40px; }
+.measurements td.num { white-space: normal; min-width: 118px; }
+
+@media screen and (max-width: 1030px) {
+  .guide { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .guide-nav.card { display: flex; align-items: center; gap: 16px; padding: 10px 16px; }
+  .guide-progress { flex: auto; }
+  .guide-nav ol { display: none; }
+  .guide-nav select { display: block; width: auto; flex: 1; }
+  .steps { gap: 5px; }
+  .step { padding-inline: 9px; gap: 5px; }
+}
+@media screen and (max-width: 880px) {
+  .steps .step { display: none; }
+  .compact-step { display: block; flex: 1; min-width: 0; }
+  .compact-step select { color: var(--accent-text); background-color: var(--accent); font-weight: 600; }
+  .compact-step option { color: var(--text); background: var(--surface); }
+}
+@media screen and (max-width: 660px) {
+  .shell { padding: 12px; }
+  .topbar { padding: 0 0 10px; gap: 4px 8px; }
+  .topbar h1 { width: 100%; font-size: 1.1rem; }
+  .study-name, .save-status { font-size: 0.8rem; }
+  .steps { margin-bottom: 10px; }
+  .card { padding: 14px; gap: 10px; }
+  .guide-nav.card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 14px; }
+  .guide-nav select { width: 100%; }
+  .segmented button { padding-inline: 8px; font-size: 0.9rem; }
+  .segmented[role="tablist"] { width: 100%; flex-wrap: wrap; }
+  .segmented[role="tablist"] button { flex: auto; }
+  .runmode .setpoints { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setpoint { padding: 8px; }
+  .setpoint strong { font-size: 1.15rem; }
+  .response { padding: 6px 6px 10px; }
+  .response table :is(th, td) { padding: 4px; }
+  .save-warning { padding: 8px; font-size: 0.875rem; }
+  .save-warning .btn { flex: 0 0 96px; padding: 6px; }
+  .measurements, .measurements tbody { display: block; }
+  .measurements thead { display: none; }
+  .measurements tr {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+    padding: 10px 0; border-top: 1px solid var(--border);
+  }
+  table.measurements td { border: 0; padding: 0; white-space: normal; }
+  .measurements:not(.segments) td:first-child { color: var(--accent); font-weight: 700; line-height: 32px; }
+  .measurements:not(.segments) td:first-child::before { content: 'Row '; }
+  .measurements td:last-child { position: absolute; top: 4px; right: 0; }
+  .measurements.segments td:first-child { padding-right: 44px; }
+  .measurements .field, .measurements td[data-label] {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px;
+  }
+  .measurements .field > .sr-only { position: static; width: auto; height: auto; clip: auto; overflow: visible; }
+  .measurements .unit { white-space: nowrap; }
+  .measurements td[data-label]::before { content: attr(data-label); font-size: 0.875rem; font-weight: 600; text-align: left; }
+  .measurements td.num { font-size: 0.875rem; color: var(--muted); }
+}
+
 /* Report */
+.report-links {
+  position: sticky; top: 0; z-index: 3; display: flex; gap: 4px; overflow-x: auto;
+  padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+}
+.report-links a {
+  display: flex; align-items: center; min-height: 44px; padding-inline: 10px;
+  color: var(--accent); font-size: 0.9rem; white-space: nowrap; text-underline-offset: 3px;
+}
+.report-links a:hover { background: var(--info-bg); }
+.report[id], .report h2[id] { scroll-margin-top: 82px; }
+.shell:has(.save-warning) .report-links { position: static; }
 .report header { display: grid; gap: 4px; }
 .report h1 { font-size: 1.5rem; }
 .report-section { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); min-width: 0; }

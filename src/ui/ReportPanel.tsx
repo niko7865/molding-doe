@@ -210,7 +210,16 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
         )}
       </section>
 
-      <article className="card report">
+      <nav className="report-links no-print" aria-label="Report sections">
+        <a href="#report-overview">Overview</a>
+        {include.guide && <a href="#report-studies">Studies</a>}
+        {doe && include.runs && study.runs.length > 0 && <a href="#report-runs">Results</a>}
+        {doe && include.analysis && <a href="#report-analysis">Analysis</a>}
+        {doe && include.optimum && <a href="#report-optimum">Confirmation</a>}
+        {doe && include.tolerances && <a href="#report-tolerances">Tolerances</a>}
+        {include.qualification && <a href="#report-qualification">Qualification &amp; sign-off</a>}
+      </nav>
+      <article className="card report" id="report-overview">
         <header>
           <h1>{study.name || 'Untitled study'}</h1>
           <p className="muted small">
@@ -240,7 +249,7 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
 
         {include.guide && (
           <section className="report-section">
-            <h2>Molding studies</h2>
+            <h2 id="report-studies" tabIndex={-1}>Molding studies</h2>
             <GuideReport study={study} doe={doe} />
           </section>
         )}
@@ -334,14 +343,14 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
 
         {doe && include.runs && study.runs.length > 0 && (
           <section className="report-section">
-            <h2>Runs and results</h2>
+            <h2 id="report-runs" tabIndex={-1}>Runs and results</h2>
             <RunTable study={study} />
           </section>
         )}
 
         {doe && include.analysis && (
           <section className="report-section">
-            <h2>Analysis</h2>
+            <h2 id="report-analysis" tabIndex={-1}>Analysis</h2>
             {keys.length === 0 && <p className="muted">No responses selected.</p>}
             {all
               .filter((s) => keys.includes(s.key))
@@ -353,21 +362,21 @@ export function ReportPanel({ study }: { ws: Workspace; study: Study }) {
 
         {doe && include.optimum && (
           <section className="report-section">
-            <h2>Optimum and confirmation</h2>
+            <h2 id="report-optimum" tabIndex={-1}>Optimum and confirmation</h2>
             <OptimumReport study={study} />
           </section>
         )}
 
         {doe && include.tolerances && (
           <section className="report-section">
-            <h2>Process tolerances and alarm limits</h2>
+            <h2 id="report-tolerances" tabIndex={-1}>Process tolerances and alarm limits</h2>
             <TolerancesReport study={study} />
           </section>
         )}
 
         {include.qualification && (
           <section className="report-section">
-            <h2>Mold qualification</h2>
+            <h2 id="report-qualification" tabIndex={-1}>Mold qualification</h2>
             <QualificationReport study={study} />
           </section>
         )}

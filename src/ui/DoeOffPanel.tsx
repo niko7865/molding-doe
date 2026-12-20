@@ -6,7 +6,7 @@ export function DoeOffPanel({ ws }: { ws: Workspace }) {
     <section className="card">
       <h2>DOE (optional)</h2>
       <p>
-        The six molding studies set a workable process on their own. Add a designed experiment when you need to know how several settings
+        The molding studies set a workable process on their own. Add a designed experiment when you need to know how several settings
         together affect part quality, or to tune the process to a target inside the window the studies found.
       </p>
       <p className="muted small">Switching it on adds Design, Run and Analyze steps and DOE sections to the report. You can switch it off again from the Study step; nothing is deleted.</p>

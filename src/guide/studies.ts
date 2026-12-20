@@ -2,7 +2,7 @@ import { isotonicAuto, isotonicDecreasing, isotonicIncreasing } from '../stats/m
 import type { Guide } from '../study/schema'
 
 /**
- * The six scientific molding studies. Each returns plain numbers plus a suggestion; all advisory.
+ * The scientific molding studies. Each returns plain numbers plus a suggestion; all advisory.
  * Inputs and outputs are metric; the UI converts for display.
  */
 

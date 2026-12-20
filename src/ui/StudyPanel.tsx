@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { GUIDE_STUDIES } from '../guide/info'
 import type { SectionId } from '../app/sections'
 import { syncResults } from '../study/design'
 import { FILE_EXTENSION } from '../study/file'
@@ -79,7 +80,7 @@ function StartScreen({ ws }: { ws: Workspace }) {
             Open the demo study
           </button>
         </div>
-        <p className="muted small">The demo is a finished two-cavity housing study: all six molding studies, then a screening DOE grown into a response surface in three stages, and confirmation runs.</p>
+        <p className="muted small">The demo includes all {GUIDE_STUDIES.length} molding studies, a three-stage DOE and confirmation runs for a two-cavity housing.</p>
       </section>
 
       <section className="card">
@@ -503,8 +504,7 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
           Add a designed experiment (DOE) after the molding studies
         </label>
         <p className="muted small">
-          Optional. Leave it off when the six molding studies give you the process. On, it adds Design, Run and Analyze steps and DOE sections
-          to the report. Switching it off hides them without deleting any runs or analysis.
+          This adds Design, Run and Analyze to the workflow and includes DOE results in the report. Switching it off hides them without deleting any runs or analysis.
         </p>
       </section>
 

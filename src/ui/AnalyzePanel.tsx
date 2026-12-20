@@ -42,7 +42,7 @@ import { ContourChart, LinePanels, ParetoChart, ScatterChart, SurfaceChart, type
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
 
-type View = 'model' | 'optimize' | 'confirm' | 'tolerances'
+export type AnalysisView = 'model' | 'optimize' | 'confirm' | 'tolerances'
 
 const p = (v: number | null) => (v === null ? '–' : v < 0.0001 ? '<0.0001' : v.toFixed(4))
 const num = (v: number | null) => (v === null ? '–' : fmt(v))
@@ -1243,8 +1243,8 @@ function TolerancesView({ study, ws }: { study: Study; ws: Workspace }) {
   )
 }
 
-export function AnalyzePanel({ ws, study }: { ws: Workspace; study: Study }) {
-  const [view, setView] = useState<View>('model')
+export function AnalyzePanel({ ws, study, initialView = 'model' }: { ws: Workspace; study: Study; initialView?: AnalysisView }) {
+  const [view, setView] = useState<AnalysisView>(initialView)
   const [seriesKey, setSeriesKey] = useState('')
   const done = study.runs.filter((r) => r.status === 'done').length
   if (!study.design || !study.runs.length || !study.responses.length) {

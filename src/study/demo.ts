@@ -14,7 +14,7 @@ const degF = (v: number) => fromDisplay(v, 'temperature', 'imperial')
 const tons = (v: number) => fromDisplay(v, 'force', 'imperial')
 
 /**
- * A worked example: a two-cavity housing on a 200 ton press. After the six molding studies, melt
+ * A worked example: a two-cavity housing on a 200 ton press. After the molding studies, melt
  * temperature, hold pressure, hold time and mold temperature were screened with a half fraction,
  * folded over, then grown into a face-centered central composite design in three blocks.
  * The results come from a known model plus noise, so the demo doubles as an end-to-end test.
@@ -37,7 +37,7 @@ function setup(p: { melt?: number; hold?: number }) {
   }
 }
 
-/** The six molding studies as a process engineer would have recorded them on this mold. */
+/** The molding studies as a process engineer would have recorded them on this mold. */
 const DEMO_GUIDE: Study['guide'] = {
   viscosity: {
     settings: setup({}),

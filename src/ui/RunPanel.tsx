@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { SectionId } from '../app/sections'
 import { createCustomRun, defaultCustomBlock, designIsStale } from '../study/design'
 import { checkMachineLimits } from '../study/presets'
 import type { Response, Run, Study } from '../study/schema'
@@ -9,6 +10,7 @@ import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { NumberField } from './NumberField'
+import { useStepHeading } from './useStepHeading'
 
 const STATUS_LABEL: Record<Run['status'], string> = { pending: 'To do', done: 'Done', aborted: 'Aborted' }
 
@@ -188,7 +190,7 @@ function ResponseInputs({ study, run, resp, ws }: { study: Study; run: Run; resp
                             ))}
                           </div>
                         ) : (
-                          <NumberField label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`} value={v ?? undefined} quantity={q} units={study.units} min={0} onChange={(x) => setCell(s, c, x)} />
+                          <NumberField hideLabel label={`Shot ${s + 1}${nCav > 1 ? ` cavity ${c + 1}` : ''}`} value={v ?? undefined} quantity={q} units={study.units} min={0} onChange={(x) => setCell(s, c, x)} />
                         )}
                       </td>
                     )
@@ -271,6 +273,7 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
   const runs = byOrder(study)
   const idx = Math.max(0, runs.findIndex((r) => r.id === runId))
   const run = runs[idx]
+  const heading = useStepHeading(run.id)
   const prev = idx > 0 ? runs[idx - 1] : null
   const [shots, setShots] = useState<Record<string, number>>({})
   const dialog = useDialog()
@@ -296,7 +299,7 @@ function RunMode({ study, ws, runId, onSelect, onClose }: { study: Study; ws: Wo
     <section className="card runmode">
       <div className="row spread">
         <div>
-          <h2>
+          <h2 ref={heading} tabIndex={-1}>
             Run {run.order} <span className="muted">of {runs.length}</span>
           </h2>
           <span className="muted small">
@@ -542,7 +545,7 @@ function AddCustomRunCard({
   )
 }
 
-export function RunPanel({ ws, study }: { ws: Workspace; study: Study }) {
+export function RunPanel({ ws, study, go }: { ws: Workspace; study: Study; go: (id: SectionId) => void }) {
   const [openRun, setOpenRun] = useState<string | null>(null)
   const [addingCustom, setAddingCustom] = useState(false)
   if (study.runs.length === 0) {
@@ -566,6 +569,12 @@ export function RunPanel({ ws, study }: { ws: Workspace; study: Study }) {
             <button className="btn primary" onClick={() => setOpenRun(firstPending.id)}>
               Start run mode
             </button>
+          )}
+          {!firstPending && (
+            <div className="row">
+              <button className="btn" onClick={ws.saveFile}>Save study file</button>
+              <button className="btn primary" onClick={() => go('analyze')}>Analyze results →</button>
+            </div>
           )}
         </div>
         <p className="muted small">On a tablet at the press, run mode shows one run per screen. When you are done, save the study file and merge it into the engineer's copy from the Study tab.</p>

@@ -33,6 +33,7 @@ import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { MaterialChecks } from './MaterialCard'
 import { rangeText } from './materialText'
+import { useStepHeading } from './useStepHeading'
 import { NumberField } from './NumberField'
 import { ProcessSettings, type SettingsPatch } from './ProcessSettings'
 
@@ -71,8 +72,13 @@ function pressureText(v: number, study: Study) {
 
 // Shared pieces -------------------------------------------------------------------------------
 
-function Suggestion({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'warn' }) {
-  return <div className={tone === 'warn' ? 'suggestion warn-box' : 'suggestion'}>{children}</div>
+function Suggestion({ children, tone = 'info', headline }: { children: ReactNode; tone?: 'info' | 'warn'; headline?: string }) {
+  return (
+    <div className={tone === 'warn' ? 'suggestion warn-box' : 'suggestion'}>
+      {headline && <strong className="result-headline">{headline}</strong>}
+      {children}
+    </div>
+  )
 }
 
 /** The press's intensification ratio, shown read-only: it is set once on the press in Study setup. */
@@ -140,7 +146,7 @@ interface Column<R> {
 function RowsTable<R>({ study, rows, columns, onChange, newRow, extra }: { study: Study; rows: R[]; columns: Column<R>[]; onChange: (rows: R[]) => void; newRow: () => R; extra?: { label: string; value: (r: R, i: number) => ReactNode } }) {
   return (
     <div className="table-wrap">
-      <table className="entry">
+      <table className="entry measurements">
         <thead>
           <tr>
             <th>#</th>
@@ -160,10 +166,10 @@ function RowsTable<R>({ study, rows, columns, onChange, newRow, extra }: { study
               <td>{i + 1}</td>
               {columns.map((c) => (
                 <td key={c.label}>
-                  <NumberField hideLabel label={`${c.label}, row ${i + 1}`} value={c.get(r) ?? undefined} quantity={c.quantity} units={study.units} onChange={(v) => onChange(rows.map((x, j) => (j === i ? c.set(x, v ?? null) : x)))} />
+                  <NumberField hideLabel label={c.label} row={i + 1} value={c.get(r) ?? undefined} quantity={c.quantity} units={study.units} onChange={(v) => onChange(rows.map((x, j) => (j === i ? c.set(x, v ?? null) : x)))} />
                 </td>
               ))}
-              {extra && <td className="num">{extra.value(r, i)}</td>}
+              {extra && <td className="num" data-label={extra.label}>{extra.value(r, i)}</td>}
               <td>
                 <button className="link danger" aria-label={`Remove row ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
                   ✕
@@ -186,7 +192,7 @@ function viscosityUnit(study: Study) {
   return `${unitLabel('pressure', study.units)}·s`
 }
 
-function ViscosityResultView({ study }: { study: Study }) {
+function ViscosityResultView({ study, report = false }: { study: Study; report?: boolean }) {
   const g = study.guide?.viscosity
   if (!g) return null
   const max = maxPressure(study)
@@ -226,13 +232,9 @@ function ViscosityResultView({ study }: { study: Study }) {
             : undefined
         }
       />
-      <Suggestion>
+      <Suggestion headline={flatLabel ? `Curve levels off at ${flatLabel}` : undefined}>
         {r.flatFrom !== null
-          ? `${
-              r.method === 'wr'
-                ? `By the Wareham & Ratzlaff rule (Johnson eq. 11.5), the curve falls to ${fmt(visc(r.selectedViscosity!))} ${viscosityUnit(study)}, 2.5% of its range above the minimum, at ${flatLabel}.`
-                : `Viscosity levels off from ${flatLabel}: each faster step changes it by less than ${pct(g.threshold ?? DEFAULT_FLAT_THRESHOLD)}.`
-            }${r.smooth ? ' The line shows the readings smoothed so viscosity never rises with speed; the rule reads that line.' : ''} Set the injection speed close to this knee. Go faster only if the part needs it: inject as fast as needed, not as fast as possible, and back off for burns, jetting, gate blush or flash.`
+          ? 'Set the injection speed close to this knee. Increase it only if the part needs it. Back off for burns, jetting, gate blush or flash.'
           : r.method === 'wr'
             ? r.points.length >= 3
               ? 'The curve doesn’t fall to the Wareham & Ratzlaff target in the speeds tested. Add faster speeds if the press allows.'
@@ -241,6 +243,17 @@ function ViscosityResultView({ study }: { study: Study }) {
               ? 'The curve has not leveled off yet. Add faster speeds if the press allows; otherwise use the fastest stable speed, and include injection speed as a factor if you run a DOE.'
               : 'Enter at least three speeds to find the flat region.'}
       </Suggestion>
+      {r.flatFrom !== null && (
+        <details className="method-details" open={report}>
+          <summary>How the level-off point was calculated</summary>
+          <p className="small muted">
+            {r.method === 'wr'
+              ? `The Wareham & Ratzlaff rule (Johnson eq. 11.5) uses a viscosity of ${fmt(visc(r.selectedViscosity!))} ${viscosityUnit(study)}, 2.5% of the range above the minimum.`
+              : `Each faster step changes viscosity by less than ${pct(g.threshold ?? DEFAULT_FLAT_THRESHOLD)}.`}
+            {r.smooth && ' The calculation uses the smoothed line so viscosity never rises with speed.'}
+          </p>
+        </details>
+      )}
       {r.method === 'wr' && r.points.length >= 3 && !r.wideRange && (
         <Suggestion tone="warn">
           The Wareham & Ratzlaff rule expects a wide range of speeds: Johnson keeps adding slower speeds until the slowest fill time is at least 10 s or 40 times the fastest. With a narrower range the target sits higher on the curve.
@@ -269,34 +282,39 @@ function ViscosityStudy({ study, ws }: { study: Study; ws: Workspace }) {
   return (
     <>
       <RatioNote study={study} />
-      <fieldset className="field">
-        <legend>How to pick the speed</legend>
-        <div className="segmented">
-          <button className={method === 'wr' ? 'active' : ''} aria-pressed={method === 'wr'} onClick={() => setMethod('wr')}>
-            Wareham &amp; Ratzlaff
-          </button>
-          <button className={method === 'step' ? 'active' : ''} aria-pressed={method === 'step'} onClick={() => setMethod('step')}>
-            Level-off change
-          </button>
+      <details className="method-details">
+        <summary>Calculation settings · {method === 'wr' ? 'Wareham & Ratzlaff' : 'Level-off change'}{g.smooth !== false && ' · Smoothed'}</summary>
+        <div className="method-controls">
+          <fieldset className="field">
+            <legend>How to pick the speed</legend>
+            <div className="segmented">
+              <button className={method === 'wr' ? 'active' : ''} aria-pressed={method === 'wr'} onClick={() => setMethod('wr')}>
+                Wareham &amp; Ratzlaff
+              </button>
+              <button className={method === 'step' ? 'active' : ''} aria-pressed={method === 'step'} onClick={() => setMethod('step')}>
+                Level-off change
+              </button>
+            </div>
+          </fieldset>
+          {method === 'step' ? (
+            <PercentField
+              label="Level-off change (%)"
+              value={g.threshold ?? DEFAULT_FLAT_THRESHOLD}
+              units={study.units}
+              onChange={(threshold) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, threshold }))}
+              hint="Viscosity counts as leveled off once each faster step changes it by less than this. 10% is typical. Worked out against injection speed whichever axis is shown."
+            />
+          ) : (
+            <p className="muted small">Picks the speed where relative viscosity falls to its minimum plus 2.5% of its range, so it is judged against the curve’s whole drop and always lands inside the speeds tested (Wareham &amp; Ratzlaff, SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection Molding, eq. 11.5). Run speeds each about 2/3 of the one before, down to a fill time of 10 s or 40 times the fastest.</p>
+          )}
+          <SmoothToggle
+            study={study}
+            ws={ws}
+            k="viscosity"
+            hint="Averages out readings that go the wrong way (viscosity rising with speed) before the rule is applied. It assumes no curve shape, so noise or a few speeds can’t stop the curve from leveling off."
+          />
         </div>
-      </fieldset>
-      {method === 'step' ? (
-        <PercentField
-          label="Level-off change (%)"
-          value={g.threshold ?? DEFAULT_FLAT_THRESHOLD}
-          units={study.units}
-          onChange={(threshold) => patchGuide(ws, 'viscosity', DEFAULTS.viscosity(study), (x) => ({ ...x, threshold }))}
-          hint="Viscosity counts as leveled off once each faster step changes it by less than this. 10% is typical. Worked out against injection speed whichever axis is shown."
-        />
-      ) : (
-        <p className="muted small">Picks the speed where relative viscosity falls to its minimum plus 2.5% of its range, so it is judged against the curve’s whole drop and always lands inside the speeds tested (Wareham &amp; Ratzlaff, SPE ANTEC 1999; Johnson, Practical Statistical Methods for Injection Molding, eq. 11.5). Run speeds each about 2/3 of the one before, down to a fill time of 10 s or 40 times the fastest.</p>
-      )}
-      <SmoothToggle
-        study={study}
-        ws={ws}
-        k="viscosity"
-        hint="Averages out readings that go the wrong way (viscosity rising with speed) before the rule is applied. It assumes no curve shape, so noise or a few speeds can’t stop the curve from leveling off."
-      />
+      </details>
       <RowsTable<Row>
         study={study}
         rows={g.rows}
@@ -386,8 +404,8 @@ function BalanceResultView({ study }: { study: Study }) {
           </tbody>
         </table>
       </div>
-      <Suggestion tone={verdict === 'poor' ? 'warn' : 'info'}>
-        Heaviest to lightest spread is {r.imbalance.toFixed(1)}% of the average (cavity {r.lightest! + 1} lightest, cavity {r.heaviest! + 1} heaviest, over {r.shots} shot{r.shots === 1 ? '' : 's'}); the largest single cavity is {r.maxVariation!.toFixed(1)}% from the average.{' '}
+      <Suggestion tone={verdict === 'poor' ? 'warn' : 'info'} headline={`Cavity spread · ${r.imbalance.toFixed(1)}% of the average`}>
+        Cavity {r.lightest! + 1} was lightest and cavity {r.heaviest! + 1} heaviest over {r.shots} shot{r.shots === 1 ? '' : 's'}. The largest single cavity is {r.maxVariation!.toFixed(1)}% from the average.{' '}
         {verdict === 'good'
           ? `That is within the allowable ${pct(allowable)}, so the cavities fill alike.`
           : verdict === 'watch'
@@ -510,16 +528,14 @@ function PressureDropResultView({ study }: { study: Study }) {
         valueLabel={`Plastic pressure (${unit})`}
         keepOrder
       />
-      <Suggestion tone={r.verdict === 'limited' ? 'warn' : 'info'}>
+      <Suggestion tone={r.verdict === 'limited' ? 'warn' : 'info'} headline={r.usage === null ? undefined : `Fill pressure · ${(r.usage * 100).toFixed(0)}% of press maximum`}>
         {r.usage === null
           ? 'Enter the press’s maximum injection pressure on the Study tab to check for a pressure limit.'
-          : `Filling the part takes ${(r.usage * 100).toFixed(0)}% of the press maximum. ${
-              r.verdict === 'limited'
-                ? 'The process is pressure-limited: the press can’t hold the set speed. Raise melt temperature, open the gate or runner, or move to a larger press before going further.'
-                : r.verdict === 'tight'
-                  ? 'There is little headroom: watch for pressure-limited shots, and keep injection speed out of any DOE.'
-                  : 'There is enough headroom.'
-            }`}
+          : r.verdict === 'limited'
+            ? 'The process is pressure-limited: the press can’t hold the set speed. Raise melt temperature, open the gate or runner, or move to a larger press before going further.'
+            : r.verdict === 'tight'
+              ? 'There is little headroom: watch for pressure-limited shots, and keep injection speed out of any DOE.'
+              : 'There is enough headroom.'}
         {r.segments.length > 1 &&
           (() => {
             const i = r.segments.reduce((best, s, j) => (s.drop > r.segments[best].drop ? j : best), 0)
@@ -542,7 +558,7 @@ function PressureDropStudy({ study, ws }: { study: Study; ws: Workspace }) {
     <>
       <RatioNote study={study} />
       <div className="table-wrap">
-        <table className="entry">
+        <table className="entry measurements segments">
           <thead>
             <tr>
               <th>Flow segment</th>
@@ -555,7 +571,7 @@ function PressureDropStudy({ study, ws }: { study: Study; ws: Workspace }) {
           <tbody>
             {g.rows.map((r, i) => (
               <tr key={i}>
-                <td>
+                <td data-label="Flow segment">
                   <input aria-label={`Segment ${i + 1} name`} value={r.segment} onChange={(e) => set(g.rows.map((x, j) => (j === i ? { ...x, segment: e.target.value } : x)))} />
                 </td>
                 <td>
@@ -602,7 +618,7 @@ function GateSealResultView({ study }: { study: Study }) {
         curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: mass(p.smoothed) }))}
         vline={r.sealTime !== null ? { x: r.sealTime, label: 'Gate sealed' } : undefined}
       />
-      <Suggestion tone={r.stillRising ? 'warn' : 'info'}>
+      <Suggestion tone={r.stillRising ? 'warn' : 'info'} headline={r.stillRising ? 'Gate still open' : `Suggested hold time · ${fmt(r.suggested!)} s`}>
         {r.stillRising
           ? 'The weight is still rising at the longest hold time tested, so the gate hasn’t sealed. Add longer hold times.'
           : `The gate seals at about ${fmt(r.sealTime!)} s (the weight stays within ${pct(g.tolerance ?? DEFAULT_SEAL_TOLERANCE)} of its maximum from there). Use a hold time of about ${fmt(r.suggested!)} s, which adds a margin of at least 1 s, and take the same time off cooling if you lengthen hold. If you run a DOE, keep hold time out of it for a cold runner, or range it above the seal time.`}
@@ -850,7 +866,7 @@ function CoolingResultView({ study }: { study: Study }) {
       {invalidSpec ? (
         <Suggestion tone="warn">Spec low is above spec high. Fix the spec limits to find the shortest cooling time.</Suggestion>
       ) : (
-        <Suggestion tone={r.shortest === null || r.unbracketed ? 'warn' : 'info'}>
+        <Suggestion tone={r.shortest === null || r.unbracketed ? 'warn' : 'info'} headline={r.shortest === null || r.unbracketed ? undefined : `Cooling time · ${fmt(r.shortest)} s`}>
           {r.shortest === null
             ? r.basis === 'spec'
               ? 'Even the longest cooling time tested is out of spec. Check the measurement, or the issue is not cooling.'
@@ -969,7 +985,7 @@ function WindowResultView({ study }: { study: Study }) {
         box={r.temp && r.hold ? { x: [t(r.temp[0]), t(r.temp[1])], y: [p(r.hold[0]), p(r.hold[1])], label: 'Process window' } : undefined}
         tooltip={(pt) => `${pt.label} at ${fmt(pt.x)} ${unitLabel('temperature', study.units)}, ${fmt(pt.y)} ${unitLabel('pressure', study.units)}`}
       />
-      <Suggestion tone={r.temp && r.hold ? 'info' : 'warn'}>
+      <Suggestion tone={r.temp && r.hold ? 'info' : 'warn'} headline={r.temp && r.hold ? `${formatValue(r.temp[0], 'temperature', study)} – ${formatValue(r.temp[1], 'temperature', study)} · ${pressureText(r.hold[0], study)} – ${pressureText(r.hold[1], study)}` : undefined}>
         {r.temp && r.hold
           ? `${r.trimmed ? 'Leaving out the defective settings, good parts' : 'Good parts'} span ${temp.toLowerCase()} ${formatValue(r.temp[0], 'temperature', study)} to ${formatValue(r.temp[1], 'temperature', study)} and hold pressure ${pressureText(r.hold[0], study)} to ${pressureText(r.hold[1], study)}. Set the process near the middle of this window; with a DOE, use it as the ranges for the two factors.`
           : r.trimmed
@@ -1033,7 +1049,7 @@ function WindowStudy({ study, ws, go }: { study: Study; ws: Workspace; go?: (id:
         </div>
       </fieldset>
       <div className="table-wrap">
-        <table className="entry">
+        <table className="entry measurements">
           <thead>
             <tr>
               <th>#</th>
@@ -1052,12 +1068,12 @@ function WindowStudy({ study, ws, go }: { study: Study; ws: Workspace; go?: (id:
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>
-                  <NumberField hideLabel label={`${temp.label}, row ${i + 1}`} value={row.temp ?? undefined} quantity="temperature" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, temp: v ?? null } : x)))} />
+                  <NumberField hideLabel label={temp.label} row={i + 1} value={row.temp ?? undefined} quantity="temperature" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, temp: v ?? null } : x)))} />
                 </td>
                 <td>
-                  <NumberField hideLabel label={`Hold pressure, row ${i + 1}`} value={row.hold ?? undefined} quantity="pressure" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, hold: v ?? null } : x)))} />
+                  <NumberField hideLabel label="Hold pressure" row={i + 1} value={row.hold ?? undefined} quantity="pressure" units={study.units} onChange={(v) => set(g.rows.map((x, j) => (j === i ? { ...x, hold: v ?? null } : x)))} />
                 </td>
-                <td>
+                <td data-label="Result">
                   <select aria-label={`Result, row ${i + 1}`} value={row.outcome} onChange={(e) => set(g.rows.map((x, j) => (j === i ? { ...x, outcome: e.target.value as Row['outcome'] } : x)))}>
                     {OUTCOMES.map((o) => (
                       <option key={o.value} value={o.value}>
@@ -1150,7 +1166,7 @@ function ScrewRecoveryResultView({ study }: { study: Study }) {
         <p className="muted">Enter at least two back pressure steps with two or more recovery times each.</p>
       )}
       {r.points.length >= 2 && (
-        <Suggestion tone={r.suggestedBackPressure !== null ? 'info' : 'warn'}>
+        <Suggestion tone={r.suggestedBackPressure !== null ? 'info' : 'warn'} headline={r.suggestedBackPressure !== null ? `Back pressure · ${pressureText(r.suggestedBackPressure, study)}` : undefined}>
           {r.suggestedBackPressure !== null
             ? `Lowest back pressure with recovery-time range under ${fmt(r.maxRange)} s: ${pressureText(r.suggestedBackPressure, study)}${opts.ratio !== 1 ? ` (${pressureText(r.suggestedBackPressure * opts.ratio, study)} plastic)` : ''}. Recovery time: mean ${r.meanRecovery !== null ? `${fmt(r.meanRecovery)} s` : '–'}, slowest ${r.slowestRecovery !== null ? `${fmt(r.slowestRecovery)} s` : '–'}.`
             : `No tested back pressure achieved a recovery-time range under ${fmt(r.maxRange)} s. Step back pressure higher in ~${pressureText(fromDisplay(100, 'pressure', 'imperial') / opts.ratio, study)} increments.`}
@@ -1262,7 +1278,7 @@ const VIEWS: Record<GuideKey, (p: { study: Study; ws: Workspace; go?: (id: Secti
 }
 
 const RESULT_VIEWS: Record<GuideKey, (p: { study: Study }) => ReactNode> = {
-  viscosity: ViscosityResultView,
+  viscosity: ({ study }) => <ViscosityResultView study={study} report />,
   balance: BalanceResultView,
   pressureDrop: PressureDropResultView,
   gateSeal: GateSealResultView,
@@ -1278,41 +1294,76 @@ export function GuideResult({ study, k }: { study: Study; k: GuideKey }) {
 }
 
 export function GuidePanel({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId) => void }) {
-  const [active, setActive] = useState<GuideKey>('viscosity')
+  const positionKey = `molding-doe:guide:${study.id}`
+  const [active, selectStudy] = useState<GuideKey>(() => {
+    try {
+      const last = sessionStorage.getItem(positionKey)
+      return GUIDE_STUDIES.find((s) => s.key === last)?.key ?? 'viscosity'
+    } catch {
+      return 'viscosity'
+    }
+  })
+  const heading = useStepHeading(active)
+  function setActive(key: GuideKey) {
+    selectStudy(key)
+    try {
+      sessionStorage.setItem(positionKey, key)
+    } catch {
+      // Navigation still works when browser storage is unavailable.
+    }
+  }
   const index = GUIDE_STUDIES.findIndex((s) => s.key === active)
   const info = GUIDE_STUDIES[index]
   const next = GUIDE_STUDIES[index + 1]
   const View = VIEWS[active]
   const current = study.guide?.[active]
-  const status = statusOf(study, active)
+  const studies = GUIDE_STUDIES.map((s) => ({ ...s, status: statusOf(study, s.key) }))
+  const status = studies[index].status
+  const done = studies.filter((s) => s.status === 'done').length
   const setMeta = (p: { skipped?: boolean; notes?: string } & SettingsPatch) => patchGuide(ws, active, DEFAULTS[active](study) as never, (x) => ({ ...x, ...p }))
   return (
     <div className="guide">
       <nav className="card guide-nav" aria-label="Molding studies">
-        <p className="muted small">The scientific molding studies, in the order to run them: each one sets something the next relies on. Skip any that don’t apply; the report shows what was done.</p>
+        <div className="guide-progress small">
+          <strong>Studies</strong>
+          <span className="muted">{done} of {studies.length} done</span>
+        </div>
+        <select aria-label="Active molding study" value={active} onChange={(e) => setActive(e.target.value as GuideKey)}>
+          {studies.map((s, i) => (
+            <option key={s.key} value={s.key}>{i + 1}. {s.title} · {STATUS_LABEL[s.status]}</option>
+          ))}
+        </select>
         <ol>
-          {GUIDE_STUDIES.map((s) => {
-            const st = statusOf(study, s.key)
-            return (
-              <li key={s.key}>
-                <button className={s.key === active ? 'guide-item active' : 'guide-item'} aria-current={s.key === active ? 'step' : undefined} onClick={() => setActive(s.key)}>
-                  <span>{s.title}</span>
-                  <span className={`status-tag ${st}`}>{STATUS_LABEL[st]}</span>
-                </button>
-              </li>
-            )
-          })}
+          {studies.map((s) => (
+            <li key={s.key}>
+              <button className={s.key === active ? 'guide-item active' : 'guide-item'} aria-current={s.key === active ? 'step' : undefined} onClick={() => setActive(s.key)}>
+                <span>{s.title}</span>
+                <span className={`status-tag ${s.status}`}>{STATUS_LABEL[s.status]}</span>
+              </button>
+            </li>
+          ))}
         </ol>
       </nav>
       <section className="card">
         <div className="row spread">
-          <h2>{info.title}</h2>
+          <h2 ref={heading} tabIndex={-1}>{info.title}</h2>
           <span className={`status-tag ${status}`}>{STATUS_LABEL[status]}</span>
         </div>
-        <p>{info.why}</p>
-        <p className="muted small">
-          <strong>How:</strong> {info.how}
-        </p>
+        {active === 'viscosity' ? (
+          <>
+            <p>Turn off hold pressure and time. Keep shot size and transfer fixed, then lower speed in 10–12 steps. Record fill time and peak pressure.</p>
+            <p className="muted small">Check suitability for insert molding, PVC, optical or very small parts, and barrel usage below 20%.</p>
+            <details className="method-details">
+              <summary>Setup and procedure</summary>
+              <p className="muted small">{info.why} {info.how}</p>
+            </details>
+          </>
+        ) : (
+          <>
+            <p>{info.why}</p>
+            <p className="muted small"><strong>How:</strong> {info.how}</p>
+          </>
+        )}
         {current?.skipped ? (
           <p className="muted">Skipped. The report will flag it.</p>
         ) : (
@@ -1331,13 +1382,13 @@ export function GuidePanel({ ws, study, go }: { ws: Workspace; study: Study; go?
         </label>
         <div className="row">
           {next ? (
-            <button className="btn" onClick={() => setActive(next.key)}>
+            <button className="btn primary" onClick={() => setActive(next.key)}>
               Next: {next.title} →
             </button>
           ) : (
             go && (
-              <button className="btn primary" onClick={() => go(doeEnabled(study) ? 'design' : 'report')}>
-                Next: {doeEnabled(study) ? 'Design' : 'Report'} →
+              <button className="btn primary" onClick={() => go(doeEnabled(study) ? 'design' : 'qualification')}>
+                Next: {doeEnabled(study) ? 'Design' : 'Qualification'} →
               </button>
             )
           )}

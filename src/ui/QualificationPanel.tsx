@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import type { AnalysisView } from './AnalyzePanel'
 import type { SectionId } from '../app/sections'
 import {
   compressImageToDataUrl,
@@ -245,7 +246,7 @@ export function QualificationReport({ study }: { study: Study }) {
   )
 }
 
-export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId) => void }) {
+export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId, view?: AnalysisView) => void }) {
   const q = study.qualification ?? {}
   const flow = qualificationFlow(study)
   const checklist = q.checklist ?? []
@@ -288,7 +289,7 @@ export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: St
                 <tr key={step.id}>
                   <td>
                     {go && step.target !== 'qualification' ? (
-                      <button type="button" className="link" onClick={() => go(step.target)}>
+                      <button type="button" className="link" onClick={() => go(step.target, step.id === 'tolerances' ? 'tolerances' : step.id === 'doe' ? 'confirm' : undefined)}>
                         {step.label}
                       </button>
                     ) : (
@@ -579,6 +580,11 @@ export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: St
           </div>
         )}
       </section>
+      {go && (
+        <div className="row">
+          <button className="btn primary" onClick={() => go('report')}>Next: Report →</button>
+        </div>
+      )}
     </>
   )
 }

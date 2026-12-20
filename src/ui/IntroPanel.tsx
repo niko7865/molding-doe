@@ -9,9 +9,8 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
       <section className="card intro">
         <h2>Develop a robust molding process, step by step</h2>
         <p>
-          This tool walks a process engineer or press technician through scientific injection molding on one mold: the six studies that set the
-          process from the plastic’s point of view, then, when you want it, a designed experiment (DOE) to tune it further. It ends with a
-          printable report of what was done and what was found.
+          Record measurements at the press, compare the results and document a qualified process for one mold.
+          Add a designed experiment (DOE) if you need to refine the settings.
         </p>
         <div className="row">
           {ws.study ? (
@@ -33,7 +32,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
             Explore the demo study
           </button>
         </div>
-        <p className="muted small">The demo is a finished two-cavity housing: all six studies, then a DOE grown into a response surface and confirmed.</p>
+        <p className="muted small">Explore all {GUIDE_STUDIES.length} studies, a confirmed DOE and the qualification report for a two-cavity housing.</p>
         {!ws.study && ws.recent.length > 0 && (
           <div className="recent-intro">
             <p className="muted small">Recent studies in this browser:</p>
@@ -61,20 +60,24 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
             imperial units.
           </li>
           <li>
-            <strong>Run the six molding studies, in order.</strong> Each has a short table to fill in at the press, one chart and a suggestion.
-            Skip any that don’t apply; the report flags what was skipped.
-            <ol className="intro-studies">
-              {GUIDE_STUDIES.map((g) => (
-                <li key={g.key}>
-                  <strong>{g.title}:</strong> {g.why}
-                </li>
-              ))}
-            </ol>
+            <strong>Run the {GUIDE_STUDIES.length} molding studies in order.</strong> Each has a short table to fill in at the press, one chart and a suggestion.
+            Skip any that don’t apply. The report flags skipped studies.
+            <details>
+              <summary>View the {GUIDE_STUDIES.length} studies</summary>
+              <ol className="intro-studies">
+                {GUIDE_STUDIES.map((g) => (
+                  <li key={g.key}>
+                    <strong>{g.title}:</strong> {g.why}
+                  </li>
+                ))}
+              </ol>
+            </details>
           </li>
           <li>
-            <strong>Add a DOE if you need one (optional).</strong> Switch it on from the Study step to design an experiment inside the process
-            window, run it at the press (one run per screen on a tablet, or from a printed sheet), analyze the effects, find an optimum and
-            confirm it. Leave it off when the studies alone give you the process.
+            <strong>Add a DOE if needed.</strong> Enable it in Study to design the experiment, record runs and confirm the best settings.
+          </li>
+          <li>
+            <strong>Qualify the mold.</strong> Review the checklist, process sheet, water lines and temperature map before sign-off.
           </li>
           <li>
             <strong>Print the report.</strong> Print it or save it as a PDF. With a DOE, the run table also exports to CSV and Excel.
@@ -86,7 +89,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
         <h2>Your data</h2>
         <ul className="intro-list">
           <li>Everything stays in this browser. Nothing is sent to a server, and the site works offline once it has loaded.</li>
-          <li>Your work is saved in the browser as you go. To share it or keep it safe, use Save study file and open it again on any computer.</li>
+          <li>Check the save status in the header as you work. To share it or keep it safe, use Save study file and open it again on any computer.</li>
           <li>Technicians can enter results on a tablet and send the file back; Merge results from file copies them into your copy.</li>
           <li>Pressures show in psi, clamp force in US tons and temperatures in °F, as on the presses. The metric/imperial switch changes part measurements, speeds and volumes.</li>
         </ul>

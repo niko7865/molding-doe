@@ -12,6 +12,8 @@ interface Props {
   integer?: boolean
   /** Keep the label for screen readers only, e.g. inside a table with column headers. */
   hideLabel?: boolean
+  /** Qualify a table field for screen readers even when the row number is shown separately. */
+  row?: number
   /** Unit to show for a value with no quantity, e.g. "h" or "%". */
   unit?: string
 }
@@ -29,7 +31,7 @@ function represents(text: string, value: number | undefined, q: Quantity, units:
 }
 
 /** A number input that shows and accepts the user's unit system and reports metric values. */
-export function NumberField({ label, value, quantity, units, onChange, min, integer, hideLabel, unit: fixedUnit }: Props) {
+export function NumberField({ label, value, quantity, units, onChange, min, integer, hideLabel, row, unit: fixedUnit }: Props) {
   const [text, setText] = useState(() => format(value, quantity, units))
 
   // When the stored value or unit system changes from outside this field, re-format the text,
@@ -49,6 +51,7 @@ export function NumberField({ label, value, quantity, units, onChange, min, inte
       </span>
       <input
         type="number"
+        aria-label={row === undefined ? undefined : `${label}, row ${row}${unit ? ` (${unit})` : ''}`}
         inputMode="decimal"
         step={integer ? 1 : 'any'}
         min={min}

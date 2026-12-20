@@ -70,7 +70,13 @@ export class IndexedDbStudyStore implements StudyStore {
       runs: study.runs.length,
       json: serializeStudy(study),
     }
-    await request((await this.store('readwrite')).put(row))
+    const store = await this.store('readwrite')
+    // A successful put can still be rolled back before the transaction commits.
+    await new Promise<void>((resolve, reject) => {
+      store.transaction.oncomplete = () => resolve()
+      store.transaction.onabort = () => reject(store.transaction.error ?? new Error('Storage write aborted'))
+      store.put(row)
+    })
   }
 
   async remove(id: string): Promise<void> {
