@@ -1,9 +1,11 @@
+import { useState } from 'react'
+import { cloneMaterial, normalizedName } from '../study/library'
 import { checkMaterial } from '../study/material'
 import type { Material, Study } from '../study/schema'
 import type { Workspace } from '../study/useWorkspace'
 import { useDialog } from './dialogContext'
-import { FIELDS, isTemperature, materialCheckText, type RangeKey } from './materialText'
-import { NumberField } from './NumberField'
+import { MaterialFields } from './MaterialFields'
+import { materialCheckText } from './materialText'
 
 export function MaterialChecks({ study }: { study: Study }) {
   const checks = checkMaterial(study)
@@ -19,94 +21,95 @@ export function MaterialChecks({ study }: { study: Study }) {
   )
 }
 
-export function MaterialCard({ ws, study }: { ws: Workspace; study: Study }) {
+export function MaterialCard({
+  ws,
+  study,
+  onOpenLibrary,
+}: {
+  ws: Workspace
+  study: Study
+  onOpenLibrary?: () => void
+}) {
   const m = study.material
   const dialog = useDialog()
-  const set = (material: Material | undefined) => ws.update((s) => ({ ...s, material }))
-  const setRange = (key: RangeKey, side: 'low' | 'high', v: number | undefined) => {
-    if (!m) return
-    const r = { ...m[key], [side]: v }
-    set({ ...m, [key]: r.low === undefined && r.high === undefined ? undefined : r })
+  const [status, setStatus] = useState<string | null>(null)
+  const set = (material: Material | undefined) => {
+    setStatus(null)
+    ws.update((s) => ({ ...s, material }))
   }
-  const text = (key: 'name' | 'supplier' | 'notes', v: string) => m && set({ ...m, [key]: key === 'name' || v ? v : undefined })
+
+  const saveToLibrary = async () => {
+    if (!m) return
+    let name = m.name.trim()
+    if (!name) {
+      const entered = await dialog.prompt({
+        title: 'Save material to library',
+        label: 'Resin and grade name',
+        placeholder: 'e.g. ABS, general purpose',
+        confirmLabel: 'Save',
+      })
+      if (!entered?.trim()) return
+      name = entered.trim()
+    }
+    const existing = ws.library.materials.find((x) => normalizedName(x.material.name) === normalizedName(name))
+    if (existing) {
+      const replace = await dialog.confirm({
+        title: 'Replace saved material',
+        message: `A material named "${existing.material.name}" is already in your library. Replace it with these values?`,
+        confirmLabel: 'Replace',
+      })
+      if (!replace) return
+      await ws.library.saveMaterial({ ...cloneMaterial(m), name }, existing.id)
+      setStatus(`Updated "${name}" in library.`)
+    } else {
+      await ws.library.saveMaterial({ ...cloneMaterial(m), name })
+      setStatus(`Saved "${name}" to library.`)
+    }
+    if (name !== m.name) ws.update((s) => (s.material ? { ...s, material: { ...s.material, name } } : s))
+  }
 
   return (
     <section className="card">
       <div className="row spread">
         <h2 id="setup-material" tabIndex={-1}>Material</h2>
-        {m ? (
-          <button
-            className="link danger"
-            onClick={async () => {
-              const ok = await dialog.confirm({
-                title: 'Remove material data',
-                message: 'Remove the material data from this study?',
-                confirmLabel: 'Remove',
-                danger: true,
-              })
-              if (ok) set(undefined)
-            }}
-          >
-            Remove material
-          </button>
-        ) : (
-          <button className="btn" onClick={() => set({ name: '' })}>
-            Add material data
-          </button>
-        )}
+        <div className="row">
+          {onOpenLibrary && (
+            <button type="button" className="link" onClick={onOpenLibrary}>
+              {ws.library.materials.length > 0 ? `Library (${ws.library.materials.length})` : 'Library'}
+            </button>
+          )}
+          {m && (
+            <button type="button" className="btn" onClick={() => void saveToLibrary()}>
+              Save to library
+            </button>
+          )}
+          {m ? (
+            <button
+              type="button"
+              className="link danger"
+              onClick={async () => {
+                const ok = await dialog.confirm({
+                  title: 'Remove material data',
+                  message: 'Remove the material data from this study?',
+                  confirmLabel: 'Remove',
+                  danger: true,
+                })
+                if (ok) set(undefined)
+              }}
+            >
+              Remove material
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={() => set({ name: '' })}>
+              Add material data
+            </button>
+          )}
+        </div>
       </div>
+      {status && <p className="library-status" role="status">{status}</p>}
       {m ? (
         <>
-          <div className="grid">
-            <label className="field">
-              <span>Resin and grade</span>
-              <input value={m.name} onChange={(e) => text('name', e.target.value)} placeholder="e.g. ABS, general purpose" />
-            </label>
-            <label className="field">
-              <span>Supplier</span>
-              <input value={m.supplier ?? ''} onChange={(e) => text('supplier', e.target.value)} />
-            </label>
-          </div>
-          <div className="grid">
-            {FIELDS.flatMap((f) => {
-              const quantity = f.quantity ?? 'none'
-              if ('value' in f)
-                return [
-                  <NumberField
-                    key={f.value}
-                    label={f.label}
-                    value={m[f.value]}
-                    quantity={quantity}
-                    unit={f.unit}
-                    units={study.units}
-                    min={isTemperature(f) ? undefined : 0}
-                    onChange={(v) => set({ ...m, [f.value]: v })}
-                  />,
-                ]
-              const [lowLabel, highLabel] = f.range === 'dryTime' ? ['min', 'max'] : ['low', 'high']
-              return (['low', 'high'] as const).map((side) => (
-                <NumberField
-                  key={f.range + side}
-                  label={`${f.label}, ${side === 'low' ? lowLabel : highLabel}`}
-                  value={m[f.range]?.[side]}
-                  quantity={quantity}
-                  unit={f.unit}
-                  units={study.units}
-                  min={isTemperature(f) ? undefined : 0}
-                  onChange={(v) => setRange(f.range, side, v)}
-                />
-              ))
-            })}
-          </div>
-          <label className="field">
-            <span>Notes</span>
-            <textarea
-              rows={2}
-              value={m.notes ?? ''}
-              onChange={(e) => text('notes', e.target.value)}
-              placeholder="e.g. dry in a desiccant dryer, dew point -40 °F; melt flow at 220 °C / 10 kg"
-            />
-          </label>
+          <MaterialFields material={m} units={study.units} onChange={(next) => set(next)} />
           <p className="muted small">
             Copy these from the resin datasheet and leave anything it doesn't give blank. The DOE factors and the process window study are
             checked against the melt and mold temperature ranges.
@@ -114,7 +117,9 @@ export function MaterialCard({ ws, study }: { ws: Workspace; study: Study }) {
           <MaterialChecks study={study} />
         </>
       ) : (
-        <p className="muted">No material set. Add the datasheet's processing values to keep them with the study and the report.</p>
+        <p className="muted">
+          No material set. Add the datasheet's processing values{onOpenLibrary ? ' or load one from your library' : ''} to keep them with the study and the report.
+        </p>
       )}
     </section>
   )

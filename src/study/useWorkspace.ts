@@ -4,7 +4,8 @@ import { demoStudy } from './demo'
 import { parseStudy, serializeStudy, studyFileName } from './file'
 import { changeReason, CHECKPOINT_INTERVAL, readRevision, snapshot, type Revision } from './history'
 import { createStudy, newId, type Study } from './schema'
-import { openStudyStore, type StudySummary } from './storage'
+import { openAppStores, type StudySummary } from './storage'
+import { useLibrary } from './useLibrary'
 
 const AUTOSAVE_DELAY_MS = 400
 const LAST_STUDY_KEY = 'molding-doe:last-study'
@@ -44,7 +45,8 @@ export function downloadStudy(study: Study, kind: 'press' | 'results' | 'backup'
  * Every edit goes through `update`, which stamps updatedAt and schedules an auto-save.
  */
 export function useWorkspace() {
-  const { store, persistent } = useMemo(() => openStudyStore(), [])
+  const { studyStore: store, libraryStore, persistent } = useMemo(() => openAppStores(), [])
+  const library = useLibrary(libraryStore, persistent)
   const [study, setStudy] = useState<Study | null>(null)
   const [saved, setSaved] = useState<Study | null>(null)
   const [saveFailure, setSaveFailure] = useState<{ study: Study; message: string } | null>(null)
@@ -269,6 +271,7 @@ export function useWorkspace() {
     update,
     close,
     removeRecent,
+    library,
   }
 }
 

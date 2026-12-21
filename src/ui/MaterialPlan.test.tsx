@@ -55,3 +55,18 @@ it('offers the plan without DOE and keeps the executive summary compact', () => 
   fireEvent.click(screen.getByRole('button', { name: 'Summary only' }))
   expect(screen.queryByRole('region', { name: 'Material & cycle plan' })).toBeNull()
 })
+
+it('shares full shot weight between Study setup and the Material & cycle plan', () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Start a study' }))
+  fireEvent.change(screen.getByLabelText('Study name'), { target: { value: 'Shot sync test' } })
+  fireEvent.click(screen.getByRole('button', { name: 'New study' }))
+
+  fireEvent.change(screen.getByLabelText(/Full shot weight/), { target: { value: '50' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
+
+  const panel = within(screen.getByRole('region', { name: 'Material & cycle plan' }))
+  expect((panel.getByLabelText(/Full shot weight/) as HTMLInputElement).value).toBe('50')
+  expect(panel.queryByText('Needs shot weight')).toBeNull()
+  expect(panel.getByRole('button', { name: 'Resin (kg)' }).hasAttribute('disabled')).toBe(false)
+})

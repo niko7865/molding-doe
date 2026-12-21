@@ -55,7 +55,7 @@ export function MaterialPlan({ study, ws }: { study: Study; ws?: Workspace }) {
           <NumberField label="Resin reserve" units={study.units} quantity="none" unit="%" min={0}
             value={study.planning?.reservePercent} placeholder={String(reservePercent)}
             onChange={v => patch({ reservePercent: v === undefined || v < 0 ? undefined : v })} />
-          <p className="small muted">Include all cavities and runners in one shot. Cycle time is shared with study setup.</p>
+          <p className="small muted">Include all cavities and runners in one shot. Full shot weight and cycle time are shared with study setup.</p>
         </div>
       ) : (
         <p className="small muted">

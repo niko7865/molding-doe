@@ -1,5 +1,13 @@
 import { parseStudy, serializeStudy } from './file'
 import { HISTORY_LIMIT, snapshot, type Revision } from './history'
+import {
+  cloneMachineProfile,
+  cloneMaterial,
+  savedMachineSchema,
+  savedMaterialSchema,
+  type SavedMachine,
+  type SavedMaterial,
+} from './library'
 import type { Study } from './schema'
 
 /** Summary shown in the "recent studies" list without loading every study. */
@@ -22,13 +30,34 @@ export interface StudyStore {
   remove(id: string): Promise<void>
 }
 
+export interface LibraryStore {
+  listMachines(): Promise<SavedMachine[]>
+  listMaterials(): Promise<SavedMaterial[]>
+  saveMachine(entry: SavedMachine): Promise<void>
+  saveMaterial(entry: SavedMaterial): Promise<void>
+  removeMachine(id: string): Promise<void>
+  removeMaterial(id: string): Promise<void>
+  replaceAll(machines: SavedMachine[], materials: SavedMaterial[]): Promise<void>
+  hasSeededMaterials(): Promise<boolean>
+  seedMaterials(entries: SavedMaterial[], overwrite?: boolean): Promise<SavedMaterial[]>
+}
+
 function workingName(study: Study) {
   return study.handoff ? `${study.name} · Press copy${study.handoff.technician ? ' · ' + study.handoff.technician : ''}` : study.name
 }
 
 const DB_NAME = 'molding-doe'
+const DB_VERSION = 3
 const STORE = 'studies'
 const HISTORY = 'revisions'
+const MACHINES = 'machines'
+const MATERIALS = 'materials'
+const META = 'meta'
+const SEEDED_KEY = 'materialsSeeded'
+
+function byName<T>(items: T[], getName: (x: T) => string): T[] {
+  return items.sort((a, b) => getName(a).localeCompare(getName(b), undefined, { sensitivity: 'base', numeric: true }))
+}
 
 function importedPoint(previous: Study | null, study: Study) {
   if (previous && serializeStudy(previous) !== serializeStudy(study)) return snapshot(previous, 'Before file import')
@@ -52,33 +81,40 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   })
 }
 
+function openAppDb(factory: IDBFactory = indexedDB): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const open = factory.open(DB_NAME, DB_VERSION)
+    open.onupgradeneeded = () => {
+      const db = open.result
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(HISTORY)) {
+        const history = db.createObjectStore(HISTORY, { autoIncrement: true })
+        history.createIndex('studyId', 'studyId')
+      }
+      if (!db.objectStoreNames.contains(MACHINES)) db.createObjectStore(MACHINES, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(MATERIALS)) db.createObjectStore(MATERIALS, { keyPath: 'id' })
+      if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'key' })
+    }
+    let blocked = false
+    open.onblocked = () => {
+      blocked = true
+      reject(new Error('Close other tabs of this app and reload to update local storage.'))
+    }
+    open.onsuccess = () => {
+      const db = open.result
+      db.onversionchange = () => db.close()
+      if (blocked) db.close()
+      else resolve(db)
+    }
+    open.onerror = () => reject(open.error)
+  })
+}
+
 export class IndexedDbStudyStore implements StudyStore {
   private db: Promise<IDBDatabase>
 
-  constructor(factory: IDBFactory = indexedDB) {
-    this.db = new Promise((resolve, reject) => {
-      const open = factory.open(DB_NAME, 2)
-      open.onupgradeneeded = () => {
-        const db = open.result
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' })
-        if (!db.objectStoreNames.contains(HISTORY)) {
-          const history = db.createObjectStore(HISTORY, { autoIncrement: true })
-          history.createIndex('studyId', 'studyId')
-        }
-      }
-      let blocked = false
-      open.onblocked = () => {
-        blocked = true
-        reject(new Error('Close other tabs of this app and reload to enable revision history.'))
-      }
-      open.onsuccess = () => {
-        const db = open.result
-        db.onversionchange = () => db.close()
-        if (blocked) db.close()
-        else resolve(db)
-      }
-      open.onerror = () => reject(open.error)
-    })
+  constructor(factory: IDBFactory | Promise<IDBDatabase> = indexedDB) {
+    this.db = factory instanceof Promise ? factory : openAppDb(factory)
   }
 
   private async store(mode: IDBTransactionMode): Promise<IDBObjectStore> {
@@ -179,11 +215,166 @@ export class MemoryStudyStore implements StudyStore {
   }
 }
 
-export function openStudyStore(): { store: StudyStore; persistent: boolean } {
-  try {
-    if (typeof indexedDB !== 'undefined') return { store: new IndexedDbStudyStore(), persistent: true }
-  } catch {
-    // Fall through to the in-memory store.
+export class IndexedDbLibraryStore implements LibraryStore {
+  private db: Promise<IDBDatabase>
+
+  constructor(factory: IDBFactory | Promise<IDBDatabase> = indexedDB) {
+    this.db = factory instanceof Promise ? factory : openAppDb(factory)
   }
-  return { store: new MemoryStudyStore(), persistent: false }
+
+  async listMachines(): Promise<SavedMachine[]> {
+    const rows = await request((await this.db).transaction(MACHINES, 'readonly').objectStore(MACHINES).getAll() as IDBRequest<unknown[]>)
+    const out: SavedMachine[] = []
+    for (const r of rows) {
+      const parsed = savedMachineSchema.safeParse(r)
+      if (parsed.success) out.push(parsed.data)
+    }
+    return byName(out, (m) => m.profile.name)
+  }
+
+  async listMaterials(): Promise<SavedMaterial[]> {
+    const rows = await request((await this.db).transaction(MATERIALS, 'readonly').objectStore(MATERIALS).getAll() as IDBRequest<unknown[]>)
+    const out: SavedMaterial[] = []
+    for (const r of rows) {
+      const parsed = savedMaterialSchema.safeParse(r)
+      if (parsed.success) out.push(parsed.data)
+    }
+    return byName(out, (m) => m.material.name)
+  }
+
+  async saveMachine(entry: SavedMachine): Promise<void> {
+    const tx = (await this.db).transaction(MACHINES, 'readwrite')
+    tx.objectStore(MACHINES).put({ ...entry, profile: cloneMachineProfile(entry.profile) })
+    await committed(tx)
+  }
+
+  async saveMaterial(entry: SavedMaterial): Promise<void> {
+    const tx = (await this.db).transaction(MATERIALS, 'readwrite')
+    tx.objectStore(MATERIALS).put({ ...entry, material: cloneMaterial(entry.material) })
+    await committed(tx)
+  }
+
+  async removeMachine(id: string): Promise<void> {
+    const tx = (await this.db).transaction(MACHINES, 'readwrite')
+    tx.objectStore(MACHINES).delete(id)
+    await committed(tx)
+  }
+
+  async removeMaterial(id: string): Promise<void> {
+    const tx = (await this.db).transaction(MATERIALS, 'readwrite')
+    tx.objectStore(MATERIALS).delete(id)
+    await committed(tx)
+  }
+
+  async replaceAll(machines: SavedMachine[], materials: SavedMaterial[]): Promise<void> {
+    const tx = (await this.db).transaction([MACHINES, MATERIALS], 'readwrite')
+    const machineStore = tx.objectStore(MACHINES)
+    const materialStore = tx.objectStore(MATERIALS)
+    machineStore.clear()
+    materialStore.clear()
+    for (const m of machines) machineStore.put({ ...m, profile: cloneMachineProfile(m.profile) })
+    for (const m of materials) materialStore.put({ ...m, material: cloneMaterial(m.material) })
+    await committed(tx)
+  }
+
+  async hasSeededMaterials(): Promise<boolean> {
+    const row = await request(
+      (await this.db).transaction(META, 'readonly').objectStore(META).get(SEEDED_KEY) as IDBRequest<{ key: string; value: boolean } | undefined>,
+    )
+    return Boolean(row?.value)
+  }
+
+  async seedMaterials(entries: SavedMaterial[], overwrite = false): Promise<SavedMaterial[]> {
+    const tx = (await this.db).transaction([MATERIALS, META], 'readwrite')
+    const materialStore = tx.objectStore(MATERIALS)
+    const metaStore = tx.objectStore(META)
+    const existingReq = materialStore.getAll() as IDBRequest<unknown[]>
+    existingReq.onsuccess = () => {
+      const existingIds = new Set<string>()
+      for (const r of existingReq.result) {
+        const parsed = savedMaterialSchema.safeParse(r)
+        if (parsed.success) existingIds.add(parsed.data.id)
+      }
+      for (const entry of entries) {
+        if (overwrite || !existingIds.has(entry.id)) {
+          materialStore.put({ ...entry, material: cloneMaterial(entry.material) })
+        }
+      }
+      metaStore.put({ key: SEEDED_KEY, value: true })
+    }
+    await committed(tx)
+    return this.listMaterials()
+  }
+}
+
+export class MemoryLibraryStore implements LibraryStore {
+  private machines = new Map<string, SavedMachine>()
+  private materials = new Map<string, SavedMaterial>()
+  private seededMaterials = false
+
+  async listMachines(): Promise<SavedMachine[]> {
+    return byName(
+      [...this.machines.values()].map((m) => ({ ...m, profile: cloneMachineProfile(m.profile) })),
+      (m) => m.profile.name,
+    )
+  }
+
+  async listMaterials(): Promise<SavedMaterial[]> {
+    return byName(
+      [...this.materials.values()].map((m) => ({ ...m, material: cloneMaterial(m.material) })),
+      (m) => m.material.name,
+    )
+  }
+
+  async saveMachine(entry: SavedMachine): Promise<void> {
+    this.machines.set(entry.id, { ...entry, profile: cloneMachineProfile(entry.profile) })
+  }
+
+  async saveMaterial(entry: SavedMaterial): Promise<void> {
+    this.materials.set(entry.id, { ...entry, material: cloneMaterial(entry.material) })
+  }
+
+  async removeMachine(id: string): Promise<void> {
+    this.machines.delete(id)
+  }
+
+  async removeMaterial(id: string): Promise<void> {
+    this.materials.delete(id)
+  }
+
+  async replaceAll(machines: SavedMachine[], materials: SavedMaterial[]): Promise<void> {
+    this.machines = new Map(machines.map((m) => [m.id, { ...m, profile: cloneMachineProfile(m.profile) }]))
+    this.materials = new Map(materials.map((m) => [m.id, { ...m, material: cloneMaterial(m.material) }]))
+  }
+
+  async hasSeededMaterials(): Promise<boolean> {
+    return this.seededMaterials
+  }
+
+  async seedMaterials(entries: SavedMaterial[], overwrite = false): Promise<SavedMaterial[]> {
+    for (const entry of entries) {
+      if (overwrite || !this.materials.has(entry.id)) {
+        this.materials.set(entry.id, { ...entry, material: cloneMaterial(entry.material) })
+      }
+    }
+    this.seededMaterials = true
+    return this.listMaterials()
+  }
+}
+
+export function openAppStores(): { studyStore: StudyStore; libraryStore: LibraryStore; persistent: boolean } {
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      const db = openAppDb(indexedDB)
+      return { studyStore: new IndexedDbStudyStore(db), libraryStore: new IndexedDbLibraryStore(db), persistent: true }
+    }
+  } catch {
+    // Fall through to the in-memory stores.
+  }
+  return { studyStore: new MemoryStudyStore(), libraryStore: new MemoryLibraryStore(), persistent: false }
+}
+
+export function openStudyStore(): { store: StudyStore; persistent: boolean } {
+  const { studyStore, persistent } = openAppStores()
+  return { store: studyStore, persistent }
 }

@@ -48,7 +48,7 @@ describe('App UI integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     fireEvent.change(screen.getByLabelText('Study name'), { target: { value: 'New mold' } })
     fireEvent.click(screen.getByRole('button', { name: 'New study' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Continue development' }))
+    expect(screen.getByRole('heading', { name: 'Study' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Next: Molding studies/ }))
     expect(screen.getByRole('heading', { name: 'Viscosity curve' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Active molding study'), { target: { value: 'screwRecovery' } })

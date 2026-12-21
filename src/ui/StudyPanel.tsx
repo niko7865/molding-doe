@@ -1,15 +1,17 @@
 import { useState, type ReactNode } from 'react'
 import { GUIDE_STUDIES } from '../guide/info'
 import type { SectionId } from '../app/sections'
-import type { Quantity } from '../study/units'
 import { syncResults } from '../study/design'
+import { cloneMachineProfile, hasMachineData, hasMaterialData, normalizedName } from '../study/library'
 import { FilePicker } from './FilePicker'
 import { HandoffPanel } from './HandoffPanel'
 import { checkPressSizing } from '../study/presets'
-import { doeEnabled, type MachineLimit, type Study } from '../study/schema'
+import { doeEnabled, type MachineProfile, type Material, type Study } from '../study/schema'
 import type { Workspace } from '../study/useWorkspace'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
+import { LibraryModal, type LibraryTab } from './LibraryModal'
+import { MachineFields } from './MachineFields'
 import { MaterialCard } from './MaterialCard'
 import { NumberField } from './NumberField'
 
@@ -24,9 +26,15 @@ function Banner({ kind, children, onClose }: { kind: 'error' | 'info'; children:
   )
 }
 
-function StartScreen({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }) {
+function StartScreen({ ws, go, openLibrary }: { ws: Workspace; go?: (id: SectionId) => void; openLibrary: (tab: LibraryTab) => void }) {
   const [name, setName] = useState('')
   const dialog = useDialog()
+  const pressCount = ws.library.machines.length
+  const matCount = ws.library.materials.length
+  const libraryLabel =
+    pressCount + matCount > 0
+      ? `Press & material library (${pressCount} ${pressCount === 1 ? 'press' : 'presses'}, ${matCount} ${matCount === 1 ? 'material' : 'materials'})`
+      : 'Press & material library'
   return (
     <>
       <section className="card">
@@ -37,7 +45,7 @@ function StartScreen({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }
             e.preventDefault()
             if (!name.trim()) return
             ws.create(name.trim())
-            go?.('dashboard')
+            go?.('study')
           }}
         >
           <label className="field grow">
@@ -52,6 +60,9 @@ function StartScreen({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }
           <FilePicker label="Open study file…" onFile={async (file) => { if (await ws.openFile(file)) go?.('dashboard') }} />
           <button className="btn" type="button" onClick={() => { ws.openDemo(); go?.('dashboard') }}>
             Open the demo study
+          </button>
+          <button className="btn" type="button" onClick={() => openLibrary('machines')}>
+            {libraryLabel}
           </button>
         </div>
         <p className="muted small">The demo includes all {GUIDE_STUDIES.length} molding studies, a three-stage DOE and confirmation runs for a two-cavity housing.</p>
@@ -94,14 +105,6 @@ function StartScreen({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }
     </>
   )
 }
-
-const MACHINE_FIELDS: { key: MachineLimit; label: string; quantity: Quantity }[] = [
-  { key: 'maxInjectionPressure', label: 'Max injection pressure', quantity: 'pressure' },
-  { key: 'maxInjectionSpeed', label: 'Max injection speed', quantity: 'speed' },
-  { key: 'maxShotVolume', label: 'Max shot volume', quantity: 'volume' },
-  { key: 'clampForce', label: 'Clamp force', quantity: 'force' },
-  { key: 'maxScrewRpm', label: 'Max screw speed', quantity: 'rotation' },
-]
 
 export function PressSizingChecks({ study }: { study: Study }) {
   const sizing = checkPressSizing(study)
@@ -150,9 +153,56 @@ export function PressSizingChecks({ study }: { study: Study }) {
   )
 }
 
-function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId) => void }) {
+function StudyEditor({
+  ws,
+  study,
+  go,
+  openLibrary,
+}: {
+  ws: Workspace
+  study: Study
+  go?: (id: SectionId) => void
+  openLibrary: (tab: LibraryTab) => void
+}) {
+  const dialog = useDialog()
+  const [pressStatus, setPressStatus] = useState<string | null>(null)
   const set = (patch: Partial<Study>) => ws.update((s) => ({ ...s, ...patch }))
   const machine = study.machine
+
+  const setMachine = (next: MachineProfile | null) => {
+    setPressStatus(null)
+    set({ machine: next })
+  }
+
+  const savePressToLibrary = async () => {
+    if (!machine) return
+    let name = machine.name.trim()
+    if (!name) {
+      const entered = await dialog.prompt({
+        title: 'Save press to library',
+        label: 'Press name',
+        placeholder: 'e.g. Press 7 (Engel 200 t)',
+        confirmLabel: 'Save',
+      })
+      if (!entered?.trim()) return
+      name = entered.trim()
+    }
+    const existing = ws.library.machines.find((x) => normalizedName(x.profile.name) === normalizedName(name))
+    if (existing) {
+      const replace = await dialog.confirm({
+        title: 'Replace saved press',
+        message: `A press named "${existing.profile.name}" is already in your library. Replace it with these values?`,
+        confirmLabel: 'Replace',
+      })
+      if (!replace) return
+      await ws.library.saveMachine({ ...cloneMachineProfile(machine), name }, existing.id)
+      setPressStatus(`Updated "${name}" in library.`)
+    } else {
+      await ws.library.saveMachine({ ...cloneMachineProfile(machine), name })
+      setPressStatus(`Saved "${name}" to library.`)
+    }
+    if (name !== machine.name) ws.update((s) => (s.machine ? { ...s, machine: { ...s.machine, name } } : s))
+  }
 
   return (
     <>
@@ -209,6 +259,19 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
             onChange={(v) => set({ shotVolume: v !== undefined && v > 0 ? v : undefined })}
           />
           <NumberField
+            label="Full shot weight (parts + runner)"
+            value={study.planning?.shotGrams}
+            quantity="mass"
+            units={study.units}
+            min={0}
+            onChange={(v) =>
+              ws.update((s) => ({
+                ...s,
+                planning: { ...s.planning, shotGrams: v !== undefined && v > 0 ? v : undefined },
+              }))
+            }
+          />
+          <NumberField
             label={study.guide?.gateSeal?.gate === 'hot' ? 'Hot runner volume (hot runner gate)' : 'Hot runner volume (optional)'}
             value={study.hotRunnerVolume}
             quantity="volume"
@@ -253,63 +316,30 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
       <section className="card">
         <div className="row spread">
           <h2 id="setup-press" tabIndex={-1}>Press</h2>
-          {machine ? (
-            <button className="link danger" onClick={() => set({ machine: null })}>
-              Remove press
+          <div className="row">
+            <button type="button" className="link" onClick={() => openLibrary('machines')}>
+              {ws.library.machines.length > 0 ? `Library (${ws.library.machines.length})` : 'Library'}
             </button>
-          ) : (
-            <button className="btn" onClick={() => set({ machine: { name: '' } })}>
-              Add press limits
-            </button>
-          )}
+            {machine && (
+              <button type="button" className="btn" onClick={() => void savePressToLibrary()}>
+                Save to library
+              </button>
+            )}
+            {machine ? (
+              <button className="link danger" onClick={() => setMachine(null)}>
+                Remove press
+              </button>
+            ) : (
+              <button className="btn" onClick={() => setMachine({ name: '' })}>
+                Add press limits
+              </button>
+            )}
+          </div>
         </div>
+        {pressStatus && <p className="library-status" role="status">{pressStatus}</p>}
         {machine ? (
           <>
-            <label className="field">
-              <span>Press name</span>
-              <input value={machine.name} onChange={(e) => set({ machine: { ...machine, name: e.target.value } })} placeholder="e.g. Press 7 (Engel 200 t)" />
-            </label>
-            <div className="grid">
-              <label className="field">
-                <span>Pressure readout</span>
-                <select
-                  value={machine.pressureDisplay ?? 'plastic'}
-                  onChange={(e) => set({ machine: { ...machine, pressureDisplay: e.target.value === 'hydraulic' ? 'hydraulic' : undefined } })}
-                >
-                  <option value="plastic">Plastic (melt) pressure</option>
-                  <option value="hydraulic">Hydraulic pressure</option>
-                </select>
-              </label>
-              {machine.pressureDisplay === 'hydraulic' && (
-                <NumberField
-                  label="Intensification ratio"
-                  value={machine.intensificationRatio}
-                  quantity="none"
-                  units={study.units}
-                  min={1}
-                  onChange={(v) => set({ machine: { ...machine, intensificationRatio: v !== undefined && v > 0 ? v : undefined } })}
-                />
-              )}
-              {MACHINE_FIELDS.map((f) => (
-                <NumberField
-                  key={f.key}
-                  label={f.label}
-                  value={machine[f.key]}
-                  quantity={f.quantity}
-                  units={study.units}
-                  min={0}
-                  onChange={(v) => set({ machine: { ...machine, [f.key]: v !== undefined && v > 0 ? v : undefined } })}
-                />
-              ))}
-              <NumberField
-                label="Screw diameter"
-                value={machine.screwDiameter}
-                quantity="length"
-                units={study.units}
-                min={0}
-                onChange={(v) => set({ machine: { ...machine, screwDiameter: v !== undefined && v > 0 ? v : undefined } })}
-              />
-            </div>
+            <MachineFields machine={machine} units={study.units} onChange={(next) => setMachine(next)} />
             <p className="muted small">
               Enter every pressure in this study as the press shows it, including the max injection pressure.{' '}
               {machine.pressureDisplay === 'hydraulic'
@@ -320,11 +350,11 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
             <PressSizingChecks study={study} />
           </>
         ) : (
-          <p className="muted">No press set. Add one so designs are checked against its limits.</p>
+          <p className="muted">No press set. Add one or load one from your library so designs are checked against its limits.</p>
         )}
       </section>
 
-      <MaterialCard ws={ws} study={study} />
+      <MaterialCard ws={ws} study={study} onOpenLibrary={() => openLibrary('materials')} />
 
       {go && (
         <div className="row">
@@ -338,6 +368,38 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
 }
 
 export function StudyPanel({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }) {
+  const [libraryTab, setLibraryTab] = useState<LibraryTab | null>(null)
+  const dialog = useDialog()
+  const study = ws.study
+
+  const applyMachine = async (profile: MachineProfile): Promise<boolean> => {
+    if (!study) return false
+    if (hasMachineData(study.machine)) {
+      const ok = await dialog.confirm({
+        title: 'Replace study press',
+        message: `Replace "${study.machine?.name || 'current press'}" with "${profile.name}"?`,
+        confirmLabel: 'Replace',
+      })
+      if (!ok) return false
+    }
+    ws.update((s) => ({ ...s, machine: profile }))
+    return true
+  }
+
+  const applyMaterial = async (material: Material): Promise<boolean> => {
+    if (!study) return false
+    if (hasMaterialData(study.material)) {
+      const ok = await dialog.confirm({
+        title: 'Replace study material',
+        message: `Replace "${study.material?.name || 'current material'}" with "${material.name}"?`,
+        confirmLabel: 'Replace',
+      })
+      if (!ok) return false
+    }
+    ws.update((s) => ({ ...s, material }))
+    return true
+  }
+
   return (
     <>
       {ws.error && (
@@ -345,7 +407,21 @@ export function StudyPanel({ ws, go }: { ws: Workspace; go?: (id: SectionId) => 
           {ws.error}
         </Banner>
       )}
-      {ws.study ? <StudyEditor ws={ws} study={ws.study} go={go} /> : <StartScreen ws={ws} go={go} />}
+      {study ? (
+        <StudyEditor ws={ws} study={study} go={go} openLibrary={setLibraryTab} />
+      ) : (
+        <StartScreen ws={ws} go={go} openLibrary={setLibraryTab} />
+      )}
+      {libraryTab && (
+        <LibraryModal
+          library={ws.library}
+          initialTab={libraryTab}
+          defaultUnits={study?.units ?? 'metric'}
+          onClose={() => setLibraryTab(null)}
+          onApplyMachine={study ? applyMachine : undefined}
+          onApplyMaterial={study ? applyMaterial : undefined}
+        />
+      )}
     </>
   )
 }

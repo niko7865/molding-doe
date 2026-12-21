@@ -1,0 +1,104 @@
+dialog.modal.library-modal {
+  max-width: min(740px, calc(100vw - 24px));
+  max-height: 90dvh;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 12px;
+}
+
+.library-modal h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+.library-modal .link {
+  font-size: 0.9rem;
+}
+
+.library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.library-search {
+  flex: 1 1 200px;
+}
+
+.library-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  max-height: 46dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.library-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.library-item-info {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.library-item-info strong {
+  font-size: 0.98rem;
+}
+
+.library-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.library-editor {
+  display: grid;
+  gap: 12px;
+  max-height: 58dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.library-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.library-note {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.library-status {
+  color: var(--accent);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 560px) {
+  dialog.modal.library-modal {
+    padding: 12px;
+  }
+  .library-item-actions .btn {
+    flex: auto;
+  }
+}
