@@ -14,7 +14,7 @@ interface Selection {
 
 function changesBetween(current: Study, version: Study) {
   const labels: string[] = []
-  const setup = (s: Study) => [s.name, s.goal, s.units, s.cavities, s.shotVolume, s.hotRunnerVolume, s.projectedArea, s.cycleTime, s.machine, s.material]
+  const setup = (s: Study) => [s.name, s.goal, s.units, s.cavities, s.shotVolume, s.hotRunnerVolume, s.projectedArea, s.cycleTime, s.planning, s.machine, s.material]
   if (!sameJson(setup(current), setup(version))) labels.push('Study setup')
   if (!sameJson(current.handoff, version.handoff)) labels.push('Technician assignment')
   for (const { key, title } of GUIDE_STUDIES) {

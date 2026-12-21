@@ -56,15 +56,26 @@ export function useWorkspace() {
   // Keep the exact last edit available even for multiple changes in one render.
   const current = useRef<Study | null>(null)
   const lastCheckpoint = useRef<number | null>(null)
+  const mounted = useRef(true)
 
   const refreshRecent = useCallback(() => {
-    store.list().then(setRecent, () => setRecent([]))
+    store.list().then(
+      (items) => { if (mounted.current) setRecent(items) },
+      () => { if (mounted.current) setRecent([]) },
+    )
   }, [store])
 
-  useEffect(refreshRecent, [refreshRecent])
+  useEffect(() => {
+    mounted.current = true
+    refreshRecent()
+    return () => {
+      mounted.current = false
+    }
+  }, [refreshRecent])
 
   const save = useCallback(async (s: Study, point?: Revision | 'import') => {
     await store.save(s, point)
+    if (!mounted.current) return
     if (current.current === s) setSaved(s)
     setSaveFailure((failure) => failure?.study.id === s.id ? null : failure)
     refreshRecent()
@@ -81,7 +92,7 @@ export function useWorkspace() {
     clearPending()
     if (s) {
       save(s, point).catch((e) => {
-        setSaveFailure({ study: s, message: String(e) })
+        if (mounted.current) setSaveFailure({ study: s, message: String(e) })
         if (current.current?.id === s.id) lastCheckpoint.current = null
       })
     }

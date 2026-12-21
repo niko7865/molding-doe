@@ -23,7 +23,7 @@ The plan uses each study’s row count or its starter layout when empty. Skipped
 | Gate seal | 2 per step including separate pack and hold | 2 per step | Full |
 | Cooling time and screw recovery | 3 per step | 2 per step | Full |
 
-DOE uses active, non-aborted runs in run order. Each run collects the largest of its planned collection, measured shots and pass/fail sample sizes, with consecutive samples. The estimate excludes optional extra cycles between kept shots. It adds run-sheet discards (three shots when barrel usage is unknown) and one shot per planned confirmation run (three by default). A disabled or outdated DOE contributes no shots.
+DOE uses active, non-aborted runs in run order. Each run collects the largest of its planned collection, configured measured shots per run and pass/fail sample sizes, with consecutive samples. The estimate excludes optional extra cycles between kept shots. It adds run-sheet discards (three shots when barrel usage is unknown) and one shot per planned confirmation run (three by default). A disabled or outdated DOE contributes no shots.
 
 The full report includes a read-only copy of the plan. Deselect **Material and cycle plan** to omit it.
 

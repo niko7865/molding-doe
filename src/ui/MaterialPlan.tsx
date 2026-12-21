@@ -42,7 +42,11 @@ export function MaterialPlan({ study, ws }: { study: Study; ws?: Workspace }) {
       {ws ? (
         <div className="plan-inputs">
           <NumberField label="Full shot weight" units={study.units} quantity="mass" min={0}
-            value={shotGrams} onChange={v => patch({ shotGrams: v && v > 0 ? v : undefined })} />
+            value={shotGrams} onChange={v => {
+              const next = v && v > 0 ? v : undefined
+              if (next === undefined) setByMass(false)
+              patch({ shotGrams: next })
+            }} />
           <NumberField label="Cycle time" units={study.units} quantity="time" min={0}
             value={study.cycleTime} onChange={v => ws.update(s => ({ ...s, cycleTime: v && v > 0 ? v : undefined }))} />
           <NumberField label="Purge allowance" units={study.units} quantity="none" unit={unit} min={0}
@@ -78,8 +82,8 @@ export function MaterialPlan({ study, ws }: { study: Study; ws?: Workspace }) {
       <div className="row spread">
         {ws ? (
           <div className="segmented small" role="group" aria-label="Compare studies by">
-            <button aria-pressed={!mass} className={!mass ? 'active' : ''} onClick={() => setByMass(false)}>Shots</button>
-            <button aria-pressed={mass} className={mass ? 'active' : ''} disabled={!shotGrams} onClick={() => setByMass(true)}>Resin ({unit})</button>
+            <button type="button" aria-pressed={!mass} className={!mass ? 'active' : ''} onClick={() => setByMass(false)}>Shots</button>
+            <button type="button" aria-pressed={mass} className={mass ? 'active' : ''} disabled={!shotGrams} onClick={() => setByMass(true)}>Resin ({unit})</button>
           </div>
         ) : <strong>Shots by study</strong>}
         <div className="plan-key small">
