@@ -212,6 +212,22 @@ function StudyEditor({
     if (name !== machine.name) ws.update((s) => (s.machine ? { ...s, machine: { ...s.machine, name } } : s))
   }
 
+  const changeMachine = async (next: MachineProfile) => {
+    const readoutToggled = (machine?.pressureDisplay ?? 'plastic') !== (next.pressureDisplay ?? 'plastic')
+    if (readoutToggled && hasRecordedData(study) && pressureSetupChanged(machine, next)) {
+      const ok = await dialog.confirm({
+        title: 'Press pressure setup differs',
+        message:
+          `Pressures already entered in this study were read as ${pressureReadoutText(machine)}. ` +
+          `Changing to ${pressureReadoutText(next)} will not convert those pressures, so they will be read with the new setup. Continue?`,
+        confirmLabel: 'Change setup',
+        danger: true,
+      })
+      if (!ok) return
+    }
+    setMachine(next)
+  }
+
   return (
     <>
       <section className="card">
@@ -347,7 +363,7 @@ function StudyEditor({
         {pressStatus && <p className="library-status" role="status">{pressStatus}</p>}
         {machine ? (
           <>
-            <MachineFields machine={machine} units={study.units} onChange={(next) => setMachine(next)} />
+            <MachineFields machine={machine} units={study.units} onChange={(next) => void changeMachine(next)} />
             <p className="muted small">
               Enter every pressure in this study as the press shows it, including the max injection pressure.{' '}
               {machine.pressureDisplay === 'hydraulic'

@@ -242,9 +242,28 @@ describe('press pressure setup changes', () => {
     expect(pressureReadoutText({ name: 'F', pressureDisplay: 'hydraulic' })).toBe('hydraulic pressure with no intensification ratio')
   })
 
-  it('only counts studies that hold entered data', () => {
+  it('only counts studies that hold entered pressure data', () => {
     const study = createStudy('S')
     expect(hasRecordedData(study)).toBe(false)
-    expect(hasRecordedData({ ...study, guide: { viscosity: { rows: [] } } as Study['guide'] })).toBe(true)
+    expect(hasRecordedData({ ...study, guide: { viscosity: { rows: [] } } as Study['guide'] })).toBe(false)
+    expect(hasRecordedData({ ...study, qualification: { checklist: [] } })).toBe(false)
+    expect(
+      hasRecordedData({
+        ...study,
+        guide: { viscosity: { rows: [{ speed: 50, fillTime: 1, pressure: 500 }] } } as Study['guide'],
+      }),
+    ).toBe(true)
+    expect(
+      hasRecordedData({
+        ...study,
+        guide: { window: { temperature: 'melt', rows: [{ temp: 230, hold: 400, outcome: 'good' }] } } as Study['guide'],
+      }),
+    ).toBe(true)
+    expect(
+      hasRecordedData({
+        ...study,
+        factors: [{ id: 'f1', name: 'Hold pressure', quantity: 'pressure', low: 300, high: 600, hardToChange: false }],
+      }),
+    ).toBe(true)
   })
 })

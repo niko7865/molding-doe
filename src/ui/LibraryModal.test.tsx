@@ -151,4 +151,11 @@ it('warns when a library press would change how the study pressures are read', a
   expect(warning.getByText(/were read as plastic pressure\. "Press 9" shows hydraulic pressure at 10:1/)).toBeTruthy()
   fireEvent.click(warning.getByRole('button', { name: 'Cancel' }))
   expect((screen.getByLabelText('Press name') as HTMLInputElement).value).toBe('Press 7 (200 ton)')
+
+  // Manual readout toggle inside the Press card warns the same way
+  fireEvent.click(modal.getByRole('button', { name: 'Close' }))
+  fireEvent.change(screen.getByLabelText('Pressure readout'), { target: { value: 'hydraulic' } })
+  const manualWarning = within(await screen.findByRole('dialog', { name: 'Press pressure setup differs' }))
+  fireEvent.click(manualWarning.getByRole('button', { name: 'Cancel' }))
+  expect((screen.getByLabelText('Pressure readout') as HTMLSelectElement).value).toBe('plastic')
 })

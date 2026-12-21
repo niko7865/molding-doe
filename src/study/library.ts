@@ -102,10 +102,28 @@ export function pressureSetupChanged(prev: MachineProfile | null | undefined, ne
   )
 }
 
-/** True when the study holds entered data whose pressures depend on the press setup. */
+/** True when the study holds entered pressure data whose values depend on the press readout setup. */
 export function hasRecordedData(study: Study): boolean {
-  const guide = study.guide ? Object.values(study.guide).some((v) => v !== undefined) : false
-  return guide || study.runs.length > 0 || study.factors.length > 0 || study.qualification !== undefined
+  if (study.runs.length > 0) return true
+  if (study.factors.some((f) => f.quantity === 'pressure')) return true
+  const g = study.guide
+  if (!g) return false
+  const hasSettings = Object.values(g).some(
+    (entry) =>
+      entry !== undefined &&
+      ((entry.settings && Object.keys(entry.settings).length > 0) ||
+        (entry.customSettings?.some((cs) => cs.quantity === 'pressure' && cs.value !== undefined) ?? false)),
+  )
+  if (hasSettings) return true
+  if (g.viscosity?.rows.some((r) => r.pressure !== null)) return true
+  if (g.pressureDrop?.rows.some((r) => r.pressure !== null)) return true
+  if (g.window?.rows.some((r) => r.hold !== null)) return true
+  if (g.screwRecovery?.rows.some((r) => r.backPressure !== null)) return true
+  const ph = g.gateSeal?.packHold
+  if (ph && ((ph.packPressure !== null && ph.packPressure !== undefined) || ph.pressureRows.some((r) => r.pressure !== null))) {
+    return true
+  }
+  return false
 }
 
 export function serializeLibraryPack(machines: SavedMachine[], materials: SavedMaterial[], now = new Date()): string {

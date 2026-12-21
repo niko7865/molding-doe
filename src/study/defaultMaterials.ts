@@ -37,10 +37,9 @@ const VERIFY = 'Generic starting values — verify against supplier datasheet.'
  *
  * Temperatures in `make(...)` are written in °F for readability and converted to °C.
  *
- * Max screw surface speeds (mm/s) for unfilled PP, HDPE, LDPE and rigid PVC are the maximums in Tat Ming's
- * "How to select a plastic injection moulding machine", table 7 (PP 850, HDPE 800, LDPE 750, UPVC 200,
- * GPPS 950, HIPS 900). PA6, PA66 and POM use BASF's data sheet value of 0.3 m/s (Ultramid A3W,
- * Ultraform S1320), which is lower than that table.
+ * Max screw surface speeds (mm/s) balance published machine-selection maximums (e.g. Tat Ming Table 7
+ * for commodity resins), resin supplier data sheets (e.g. BASF 0.3 m/s for PA6, PA66 and POM), and
+ * lower shear/fiber-protection caps for rigid PVC, blends, elastomers and glass/carbon-filled grades.
  */
 export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
   make('abs', 'ABS', [425, 485], [120, 175], [0.4, 0.7], {
@@ -50,7 +49,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 20,
     maxRegrind: 20,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 500,
     notes: `Amorphous. Desiccant or hot-air dry. MFR typical @ 220 °C / 10 kg. ${VERIFY}`,
   }),
   make('asa', 'ASA', [445, 505], [120, 175], [0.4, 0.7], {
@@ -60,8 +59,8 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 8,
     meltFlow: 15,
     maxRegrind: 20,
-    maxSurfaceSpeed: 250,
-    notes: `Amorphous. MFR typical @ 220 °C / 10 kg. ${VERIFY}`,
+    maxSurfaceSpeed: 400,
+    notes: `Amorphous. Lower screw speed recommended for FR grades. MFR typical @ 220 °C / 10 kg. ${VERIFY}`,
   }),
   make('pc', 'PC', [535, 600], [175, 220], [0.5, 0.7], {
     dryTemp: fToC(250),
@@ -70,8 +69,8 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 6,
     meltFlow: 10,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
-    notes: `Amorphous. Desiccant dry (-40 °F dew point). MFR typical @ 300 °C / 1.2 kg. ${VERIFY}`,
+    maxSurfaceSpeed: 350,
+    notes: `Amorphous. Desiccant dry (-40 °F dew point). Use lower screw speed for optical grades. MFR typical @ 300 °C / 1.2 kg. ${VERIFY}`,
   }),
   make('pc-abs', 'PC/ABS', [480, 535], [140, 195], [0.4, 0.7], {
     dryTemp: fToC(210),
@@ -80,7 +79,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 8,
     meltFlow: 16,
     maxRegrind: 15,
-    maxSurfaceSpeed: 250,
+    maxSurfaceSpeed: 300,
     notes: `Amorphous. Desiccant dry (-40 °F dew point). MFR typical @ 260 °C / 5 kg. ${VERIFY}`,
   }),
   make('pei', 'PEI', [650, 740], [275, 345], [0.5, 0.7], {
@@ -90,7 +89,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 8,
     meltFlow: 9,
     maxRegrind: 20,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 300,
     notes: `Amorphous, high-temp. Desiccant dry. MFR typical @ 337 °C / 6.6 kg. ${VERIFY}`,
   }),
   make('pei-cf40', 'PEI 40% carbon fiber', [680, 760], [300, 360], [0.05, 0.2], {
@@ -100,7 +99,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 6,
     meltFlow: 6,
     maxRegrind: 15,
-    maxSurfaceSpeed: 150,
+    maxSurfaceSpeed: 120,
     notes: `Amorphous, 40% carbon fiber. Keep screw speed gentle to limit fiber breakage. MFR typical @ 337 °C / 6.6 kg. ${VERIFY}`,
   }),
   make('pmma', 'PMMA (acrylic)', [435, 500], [120, 175], [0.3, 0.7], {
@@ -110,7 +109,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 8,
     meltFlow: 6,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 300,
     notes: `Amorphous, optical/shear sensitive. MFR typical @ 230 °C / 3.8 kg. ${VERIFY}`,
   }),
   make('pvc', 'PVC (rigid)', [355, 395], [85, 130], [0.2, 0.5], {
@@ -120,7 +119,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 4,
     meltFlow: 2,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 150,
     notes: `Amorphous, heat/shear sensitive. Use low-compression screw and purge on shutdown. ${VERIFY}`,
   }),
   make('gpps', 'PS (general purpose)', [390, 480], [70, 140], [0.4, 0.7], {
@@ -130,7 +129,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 10,
     maxRegrind: 25,
-    maxSurfaceSpeed: 950,
+    maxSurfaceSpeed: 850,
     notes: `Amorphous. Low hygroscopicity; dry only if moisture/condensation is present. MFR typical @ 200 °C / 5 kg. ${VERIFY}`,
   }),
   make('hips', 'HIPS', [390, 480], [85, 140], [0.4, 0.7], {
@@ -140,7 +139,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 8,
     maxRegrind: 25,
-    maxSurfaceSpeed: 900,
+    maxSurfaceSpeed: 800,
     notes: `Amorphous. Low hygroscopicity; dry only if needed. MFR typical @ 200 °C / 5 kg. ${VERIFY}`,
   }),
   make('pp', 'PP (homopolymer)', [410, 480], [70, 140], [1.2, 2.0], {
@@ -150,7 +149,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 12,
     maxRegrind: 25,
-    maxSurfaceSpeed: 850,
+    maxSurfaceSpeed: 800,
     notes: `Semi-crystalline. Non-hygroscopic; drying usually unnecessary unless wet. MFR typical @ 230 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pp-co', 'PP (copolymer)', [395, 475], [70, 130], [1.0, 1.8], {
@@ -160,7 +159,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 12,
     maxRegrind: 25,
-    maxSurfaceSpeed: 850,
+    maxSurfaceSpeed: 800,
     notes: `Semi-crystalline. Non-hygroscopic; drying usually unnecessary unless wet. MFR typical @ 230 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pp-gf30', 'PP 30% glass', [435, 500], [105, 160], [0.2, 0.6], {
@@ -180,7 +179,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 10,
     maxRegrind: 20,
-    maxSurfaceSpeed: 250,
+    maxSurfaceSpeed: 400,
     notes: `Semi-crystalline, 20% talc filled. MFR typical @ 230 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('hdpe', 'HDPE', [400, 480], [60, 115], [1.5, 2.5], {
@@ -190,7 +189,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 12,
     meltFlow: 8,
     maxRegrind: 25,
-    maxSurfaceSpeed: 800,
+    maxSurfaceSpeed: 750,
     notes: `Semi-crystalline. Non-hygroscopic; drying rarely needed. MFR typical @ 190 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('ldpe', 'LDPE', [365, 455], [60, 115], [1.5, 2.5], {
@@ -200,7 +199,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 12,
     meltFlow: 10,
     maxRegrind: 25,
-    maxSurfaceSpeed: 750,
+    maxSurfaceSpeed: 700,
     notes: `Semi-crystalline. Non-hygroscopic; drying rarely needed. MFR typical @ 190 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pa6', 'PA6 (nylon 6)', [465, 520], [140, 205], [0.8, 1.5], {
@@ -240,7 +239,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 6,
     meltFlow: 20,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 300,
     notes: `Semi-crystalline, moisture sensitive at melt temp. Desiccant dry. MFR typical @ 250 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pbt-gf30', 'PBT 30% glass', [475, 525], [140, 205], [0.2, 0.8], {
@@ -270,7 +269,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 6,
     meltFlow: 10,
     maxRegrind: 15,
-    maxSurfaceSpeed: 150,
+    maxSurfaceSpeed: 200,
     notes: `Semi-crystalline, high-temp. Desiccant dry. Keep mold hot to achieve crystallinity. ${VERIFY}`,
   }),
   make('lcp-cf30', 'LCP 30% carbon fiber', [610, 660], [175, 250], [0.05, 0.25], {
@@ -280,7 +279,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 5,
     meltFlow: 15,
     maxRegrind: 15,
-    maxSurfaceSpeed: 150,
+    maxSurfaceSpeed: 120,
     notes: `Semi-crystalline, 30% carbon fiber, very low viscosity/shrinkage. Highly anisotropic. ${VERIFY}`,
   }),
   make('tpe', 'TPE (TPV, ~60 Shore A)', [365, 420], [70, 120], [1.0, 2.0], {
@@ -290,7 +289,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 8,
     meltFlow: 10,
     maxRegrind: 20,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 250,
     notes: `Semi-crystalline/elastomer blend (~60 Shore A). Avoid over-packing and excessive shear. ${VERIFY}`,
   }),
   make('tpu', 'TPU (~90 Shore A)', [375, 430], [70, 120], [0.8, 1.5], {
@@ -300,7 +299,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 6,
     meltFlow: 15,
     maxRegrind: 15,
-    maxSurfaceSpeed: 150,
+    maxSurfaceSpeed: 200,
     notes: `Semi-crystalline/elastomer (~90 Shore A), moisture sensitive. Desiccant dry. ${VERIFY}`,
   }),
 ]
