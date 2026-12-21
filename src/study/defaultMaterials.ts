@@ -38,7 +38,9 @@ const VERIFY = 'Generic starting values — verify against supplier datasheet.'
  * Temperatures in `make(...)` are written in °F for readability and converted to °C.
  *
  * Max screw surface speeds (mm/s) for unfilled PP, HDPE, LDPE and rigid PVC are the maximums in Tat Ming's
- * "How to select a plastic injection moulding machine", table 7 (PP 850, HDPE 800, LDPE 750, UPVC 200).
+ * "How to select a plastic injection moulding machine", table 7 (PP 850, HDPE 800, LDPE 750, UPVC 200,
+ * GPPS 950, HIPS 900). PA6, PA66 and POM use BASF's data sheet value of 0.3 m/s (Ultramid A3W,
+ * Ultraform S1320), which is lower than that table.
  */
 export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
   make('abs', 'ABS', [425, 485], [120, 175], [0.4, 0.7], {
@@ -128,7 +130,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 10,
     maxRegrind: 25,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 950,
     notes: `Amorphous. Low hygroscopicity; dry only if moisture/condensation is present. MFR typical @ 200 °C / 5 kg. ${VERIFY}`,
   }),
   make('hips', 'HIPS', [390, 480], [85, 140], [0.4, 0.7], {
@@ -138,7 +140,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 8,
     maxRegrind: 25,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 900,
     notes: `Amorphous. Low hygroscopicity; dry only if needed. MFR typical @ 200 °C / 5 kg. ${VERIFY}`,
   }),
   make('pp', 'PP (homopolymer)', [410, 480], [70, 140], [1.2, 2.0], {
@@ -208,7 +210,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 6,
     meltFlow: 15,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 300,
     notes: `Semi-crystalline, hygroscopic. Desiccant dry; avoid over-drying past ~0.05% or overheating. MFR typical @ 275 °C / 5 kg. ${VERIFY}`,
   }),
   make('pa66', 'PA66 (nylon 66)', [520, 570], [140, 205], [1.0, 1.8], {
@@ -218,7 +220,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 5,
     meltFlow: 15,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 300,
     notes: `Semi-crystalline, hygroscopic. Desiccant dry. MFR typical @ 275 °C / 5 kg. ${VERIFY}`,
   }),
   make('pa66-gf30', 'PA66 30% glass', [525, 580], [175, 220], [0.2, 0.8], {
@@ -258,7 +260,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 5,
     meltFlow: 9,
     maxRegrind: 15,
-    maxSurfaceSpeed: 200,
+    maxSurfaceSpeed: 300,
     notes: `Semi-crystalline. Never exceed melt temp or residence limits (formaldehyde evolution); purge thoroughly. MFR typical @ 190 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('peek', 'PEEK', [690, 755], [320, 390], [0.9, 1.3], {
