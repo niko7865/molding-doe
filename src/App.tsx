@@ -12,7 +12,7 @@ import { DesignPanel } from './ui/DesignPanel'
 import { IntroPanel } from './ui/IntroPanel'
 import { QualificationPanel } from './ui/QualificationPanel'
 import { RevisionHistory } from './ui/RevisionHistory'
-import { ReportPanel } from './ui/ReportPanel'
+import { ReportPanel, type ReportMode } from './ui/ReportPanel'
 import { RunPanel } from './ui/RunPanel'
 import { StudyPanel } from './ui/StudyPanel'
 import './ui/press.css'
@@ -23,6 +23,7 @@ function App() {
   const [page, setPage] = useState<{
     active?: SectionId
     view?: AnalysisView
+    reportMode?: ReportMode
     guide?: GuideKey
     run?: string
     press?: boolean
@@ -145,9 +146,9 @@ function App() {
           ) : active === 'analyze' ? (
             <AnalyzePanel initialView={page.view} ws={ws} study={ws.study} />
           ) : active === 'qualification' ? (
-            <QualificationPanel ws={ws} study={ws.study} go={go} />
+            <QualificationPanel ws={ws} study={ws.study} go={go} openSetupSheet={() => { setPage({ active: 'report', reportMode: 'setup' }); window.scrollTo(0, 0) }} />
           ) : (
-            <ReportPanel study={ws.study} />
+            <ReportPanel key={page.reportMode ?? 'full'} study={ws.study} initialMode={page.reportMode} />
           )}
         </main>
       </div>

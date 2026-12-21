@@ -246,7 +246,7 @@ export function QualificationReport({ study }: { study: Study }) {
   )
 }
 
-export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: Study; go?: (id: SectionId, view?: AnalysisView) => void }) {
+export function QualificationPanel({ ws, study, go, openSetupSheet }: { ws: Workspace; study: Study; go?: (id: SectionId, view?: AnalysisView) => void; openSetupSheet?: () => void }) {
   const q = study.qualification ?? {}
   const flow = qualificationFlow(study)
   const checklist = q.checklist ?? []
@@ -392,9 +392,16 @@ export function QualificationPanel({ ws, study, go }: { ws: Workspace; study: St
       <section className="card sheet">
         <div className="row spread">
           <h2>One-page process sheet</h2>
-          <button type="button" className="btn no-print" onClick={() => window.print()}>
-            Print process sheet
-          </button>
+          <div className="row no-print">
+            {openSetupSheet && (
+              <button type="button" className="btn primary" onClick={openSetupSheet}>
+                Open setup sheet →
+              </button>
+            )}
+            <button type="button" className="btn" onClick={() => window.print()}>
+              Print process sheet
+            </button>
+          </div>
         </div>
         <ProcessSheetView study={study} />
       </section>

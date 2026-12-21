@@ -22,7 +22,10 @@ import { QualificationReport } from './QualificationPanel'
 import { confirmationStatus } from '../study/qualification'
 import { dashboardData } from './dashboard'
 import { ReportSummary } from './ReportSummary'
+import { SetupSheet } from './SetupSheet'
 import './report.css'
+
+export type ReportMode = 'full' | 'summary' | 'setup'
 
 const KIND_LABEL = { continuous: 'Measurement', rating: 'Rating 1–5', passfail: 'Pass/fail count' } as const
 
@@ -133,7 +136,7 @@ function OptimumReport({ study, confirmation }: { study: Study; confirmation: Re
   )
 }
 
-export function ReportPanel({ study }: { study: Study }) {
+export function ReportPanel({ study, initialMode = 'full' }: { study: Study; initialMode?: ReportMode }) {
   const all = seriesList(study)
   const goals = goalsInUse(study).map((g) => g.series.key)
   const defaults = goals.length ? goals : all.filter((s) => s.stat !== 'cavity' && s.stat !== 'shotSd').map((s) => s.key)
@@ -142,7 +145,9 @@ export function ReportPanel({ study }: { study: Study }) {
   const [include, setInclude] = useState({ plan: true, guide: true, runs: true, analysis: true, optimum: true, tolerances: true, qualification: true })
   const names = useMemo(() => factorNames(study), [study])
   const [printed] = useState(() => new Date().toLocaleDateString())
-  const [summaryOnly, setSummaryOnly] = useState(false)
+  const [mode, setMode] = useState<ReportMode>(initialMode)
+  const summaryOnly = mode === 'summary'
+  const setupOnly = mode === 'setup'
   const data = useMemo(() => dashboardData(study), [study])
   const confirmation = useMemo(() => confirmationStatus(study), [study])
   const modelAvailable = !!study.design && !data.stale && data.finished > 0
@@ -180,10 +185,11 @@ export function ReportPanel({ study }: { study: Study }) {
             : 'The Excel workbook includes the completed molding studies and their recorded process settings.'}
         </p>
         <div className="segmented" role="group" aria-label="Report length">
-          <button aria-pressed={!summaryOnly} className={!summaryOnly ? 'active' : ''} onClick={() => setSummaryOnly(false)}>Full report</button>
-          <button aria-pressed={summaryOnly} className={summaryOnly ? 'active' : ''} onClick={() => setSummaryOnly(true)}>Summary only</button>
+          <button type="button" aria-pressed={mode === 'full'} className={mode === 'full' ? 'active' : ''} onClick={() => setMode('full')}>Full report</button>
+          <button type="button" aria-pressed={summaryOnly} className={summaryOnly ? 'active' : ''} onClick={() => setMode('summary')}>Summary only</button>
+          <button type="button" aria-pressed={setupOnly} className={setupOnly ? 'active' : ''} onClick={() => setMode('setup')}>Setup sheet</button>
         </div>
-        {!summaryOnly && <fieldset className="field">
+        {mode === 'full' && <fieldset className="field">
           <legend>Include in detailed report</legend>
           <div className="terms">
             {(
@@ -206,7 +212,7 @@ export function ReportPanel({ study }: { study: Study }) {
               ))}
           </div>
         </fieldset>}
-        {!summaryOnly && doe && include.analysis && all.length > 0 && (
+        {mode === 'full' && doe && include.analysis && all.length > 0 && (
           <fieldset className="field">
             <legend>Responses to analyze</legend>
             <div className="terms">
@@ -221,7 +227,7 @@ export function ReportPanel({ study }: { study: Study }) {
         )}
       </section>
 
-      {!summaryOnly && <nav className="report-links no-print" aria-label="Report sections">
+      {mode === 'full' && <nav className="report-links no-print" aria-label="Report sections">
         <a href="#report-overview">Overview</a>
         {include.plan && <a href="#report-plan">Material plan</a>}
         {include.guide && <a href="#report-studies">Studies</a>}
@@ -231,6 +237,9 @@ export function ReportPanel({ study }: { study: Study }) {
         {doe && include.tolerances && <a href="#report-tolerances">Tolerances</a>}
         {include.qualification && <a href="#report-qualification">Qualification &amp; sign-off</a>}
       </nav>}
+      {setupOnly ? (
+        <SetupSheet study={study} />
+      ) : (
       <article className="card report" id="report-overview">
         <ReportSummary study={study} data={data} confirmation={confirmation} printed={printed} />
         {!summaryOnly && (
@@ -386,6 +395,7 @@ export function ReportPanel({ study }: { study: Study }) {
           </>
         )}
       </article>
+      )}
     </>
   )
 }
