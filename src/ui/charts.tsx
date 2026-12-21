@@ -281,7 +281,7 @@ export function ScatterChart({
 }) {
   const [hover, setHover] = useState<Hover | null>(null)
   const selection = useChartSelection(points)
-  const padding = selection ? { top: 26, right: 26, bottom: 52, left: 86 } : PAD
+  const padding = selection ? { top: 26, right: 26, bottom: 52, left: 86 } : { ...PAD, left: 74 }
   const height = selection ? 320 : 300
   if (!points.length) return null
   const bandValues = (band ?? []).flatMap((v) => (v === undefined ? [] : [v]))

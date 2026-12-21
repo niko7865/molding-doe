@@ -1,5 +1,7 @@
 import type { SectionId } from '../app/sections'
 import { GUIDE_STUDIES, statusOf } from '../guide/info'
+import { confirmStudy, goalsInUse, type ConfirmationOutcome } from './analysis'
+import { designIsStale } from './design'
 import { baselineCapability } from '../stats'
 import { doeEnabled, newId, type QualificationChecklistItem, type Study } from './schema'
 import { GUIDE_ORDER, SETTINGS, type SettingKey } from './settings'
@@ -50,6 +52,34 @@ export interface QualificationStep {
   target: SectionId
 }
 
+/** A recorded value alone does not establish that every goal was confirmed. */
+export function confirmationStatus(study: Study) {
+  const outcomes: ConfirmationOutcome[] = []
+  const pending = (detail: string) => ({ detail, outcomes, ok: false })
+  if (!doeEnabled(study)) return pending('DOE stage off.')
+  if (designIsStale(study)) return pending('Review the changed design before confirming results.')
+  const { confirmation, optimum } = study.analysis ?? {}
+  if (!study.design || !optimum || optimum.length !== study.design.factorIds.length) return pending('No valid setpoint selected.')
+  if (!confirmation) return pending('Confirmation pending.')
+  const goals = goalsInUse(study)
+  if (!goals.length) return pending('No response goals selected.')
+  const required = goals.length * confirmation.runs
+  const recorded = goals.reduce((n, { series }) =>
+    n + (confirmation.values[series.key] ?? []).slice(0, confirmation.runs).filter((v) => v !== null).length, 0)
+  if (!recorded) return pending('Confirmation pending.')
+  try {
+    outcomes.push(...confirmStudy(study))
+  } catch {
+    return pending('Confirmation could not be evaluated with the current model.')
+  }
+  const incomplete = recorded < required ? `Only ${recorded} of ${required} confirmation readings recorded.` : ''
+  const outside = outcomes.filter((c) => c.check && !c.check.inside)
+  if (outside.length) return pending([`Outside expected range for ${outside.map((c) => c.series.label).join(', ')}.`, incomplete].filter(Boolean).join(' '))
+  if (incomplete) return pending(incomplete)
+  if (outcomes.some((c) => !c.check)) return pending('An expected range could not be calculated for every response.')
+  return { detail: 'All confirmation averages are within their expected ranges.', outcomes, ok: true }
+}
+
 export function qualificationFlow(study: Study): QualificationStep[] {
   const studyStatuses = GUIDE_STUDIES.map((g) => statusOf(study, g.key))
   const doneStudies = studyStatuses.filter((s) => s === 'done').length
@@ -58,15 +88,19 @@ export function qualificationFlow(study: Study): QualificationStep[] {
     doneStudies === totalStudies ? 'done' : doneStudies > 0 || studyStatuses.some((s) => s === 'skipped') ? 'in-progress' : 'open'
 
   const doeOn = doeEnabled(study)
-  const doneRuns = study.runs.filter((r) => r.status === 'done').length
-  const hasConfirm = Boolean(study.analysis?.confirmation && Object.values(study.analysis.confirmation.values).some((arr) => arr.some((v) => v !== null)))
-  const doeStatus: QualificationStep['status'] = !doeOn ? 'done' : hasConfirm ? 'done' : doneRuns > 0 ? 'in-progress' : 'open'
-  const doeDetail = !doeOn ? 'DOE stage off (not required).' : hasConfirm ? `Confirmed (${doneRuns} runs done).` : doneRuns > 0 ? `${doneRuns} of ${study.runs.length} runs done; confirmation pending.` : 'Not started.'
+  const active = study.runs.filter((r) => !r.archived)
+  const doneRuns = active.filter((r) => r.status === 'done').length
+  const confirmation = confirmationStatus(study)
+  const doeStatus: QualificationStep['status'] = !doeOn || (confirmation.ok && doneRuns === active.length)
+    ? 'done' : doneRuns > 0 ? 'in-progress' : 'open'
+  const doeDetail = doeOn ? `${doneRuns} of ${active.length} active runs done. ${confirmation.detail}` : 'DOE stage off (not required).'
 
   let tolStatus: QualificationStep['status'] = 'open'
   let tolDetail = 'DOE stage off.'
   if (!doeOn) {
     tolStatus = 'done'
+  } else if (designIsStale(study)) {
+    tolDetail = 'Review the changed design.'
   } else if (study.design && doneRuns >= 3) {
     try {
       const tol = computeProcessTolerances(study)
@@ -111,8 +145,8 @@ export function qualificationFlow(study: Study): QualificationStep[] {
   const checklist = study.qualification?.checklist ?? []
   const checkedCount = checklist.filter((i) => i.done).length
   const signed = Boolean(signOff?.approvedBy?.trim() && signOff?.date?.trim())
-  const signStatus: QualificationStep['status'] = signed ? 'done' : checkedCount > 0 ? 'in-progress' : 'open'
-  const signDetail = signed ? `Approved by ${signOff!.approvedBy!.trim()} on ${signOff!.date!.trim()}.` : checklist.length ? `${checkedCount} of ${checklist.length} checklist items done.` : 'Checklist not started.'
+  const signStatus: QualificationStep['status'] = signed && checkedCount === checklist.length ? 'done' : signed || checkedCount > 0 ? 'in-progress' : 'open'
+  const signDetail = signed ? `Signed by ${signOff!.approvedBy!.trim()} on ${signOff!.date!.trim()}. ${checklist.length ? `${checkedCount} of ${checklist.length} checklist items done.` : 'No checklist recorded.'}` : checklist.length ? `${checkedCount} of ${checklist.length} checklist items done.` : 'Checklist not started.'
 
   return [
     { id: 'studies', label: 'Molding studies', status: studiesStatus, detail: `${doneStudies} of ${totalStudies} complete.`, target: 'guide' },
@@ -143,7 +177,7 @@ export function finalProcessSheet(study: Study): ProcessSheetData {
   }
   const settings = SETTINGS.flatMap((s) => (settingsMap[s.key] !== undefined ? [{ ...s, value: settingsMap[s.key] }] : []))
   let tolerances: ProcessTolerancesResult | null = null
-  if (doeEnabled(study) && study.design && study.runs.some((r) => r.status === 'done')) {
+  if (doeEnabled(study) && study.design && !designIsStale(study) && study.runs.some((r) => !r.archived && r.status === 'done')) {
     try {
       const res = computeProcessTolerances(study)
       if (res.specResponses.length > 0) tolerances = res

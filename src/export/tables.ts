@@ -1,5 +1,6 @@
 import { GUIDE_STUDIES, maxPressure, pressRatio } from '../guide/info'
 import { cavityBalance, coolingTime, gateSealWeight, packHold, pressureDrop, processWindow, screwRecovery, viscosityCurve } from '../guide/studies'
+import { designIsStale } from '../study/design'
 import { doeEnabled, type Response, type Run, type Study } from '../study/schema'
 import { settingsTable } from '../study/settings'
 import { responseUsesShots } from '../study/shots'
@@ -294,7 +295,7 @@ export function shotsTable(study: Study): Cell[][] {
 }
 
 export function tolerancesTable(study: Study): Cell[][] {
-  if (!doeEnabled(study) || !study.design || !study.runs.length) return []
+  if (!doeEnabled(study) || !study.design || designIsStale(study) || !study.runs.length) return []
   const res = computeProcessTolerances(study)
   if (!res.specResponses.length || !res.factors.length) return []
   return [

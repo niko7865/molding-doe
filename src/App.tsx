@@ -147,7 +147,7 @@ function App() {
           ) : active === 'qualification' ? (
             <QualificationPanel ws={ws} study={ws.study} go={go} />
           ) : (
-            <ReportPanel ws={ws} study={ws.study} />
+            <ReportPanel study={ws.study} />
           )}
         </main>
       </div>

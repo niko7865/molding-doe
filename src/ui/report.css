@@ -1,0 +1,109 @@
+.report-summary {
+  display: grid;
+  gap: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.summary-header { border-top: 4px solid var(--accent); padding-top: 12px; }
+.summary-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; color: var(--muted); font-size: .875rem; }
+.summary-meta span:first-child { color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.report .summary-header h1 { font-size: 1.8rem; margin-block: 4px; }
+.summary-setup { color: var(--muted); }
+.summary-goal { margin-top: 6px; white-space: pre-line; }
+.summary-section { display: grid; gap: 8px; }
+.summary-section, .summary-plots, .summary-plots > * { min-width: 0; }
+.summary-section p { font-size: .92em; }
+.summary-metrics { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-block: 1px solid var(--border); padding-block: 12px; }
+.summary-metrics > div { padding-inline: 14px; border-left: 1px solid var(--border); }
+.summary-metrics > div:first-child { padding-left: 0; border: 0; }
+.summary-metrics dt { font-size: .85em; color: var(--muted); }
+.summary-metrics dd { font-size: 1.05em; font-weight: 650; margin: 0; }
+.summary-metrics .recorded { color: var(--complete); }
+.summary-metrics .pending { color: var(--attention); }
+.summary-section table { table-layout: fixed; }
+.summary-section :is(td, th) { white-space: normal; }
+.summary-section th { background: var(--info-bg); }
+.summary-section td strong { color: var(--accent); }
+.summary-plots { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.summary-plots .chart { align-content: start; }
+.summary-checks { padding: 10px 14px; background: var(--attention-bg); border-left: 3px solid var(--attention); }
+.summary-checks h3 { margin: 0; font-size: 1em; color: var(--attention); }
+.summary-checks ul { padding-left: 1.2em; margin: 2px 0 0; font-size: .94em; }
+.report-study-plots > div { min-width: 0; }
+.report-diagnostics { display: contents; }
+.report-study-plots .chart { margin-block: 8px; }
+
+@media screen and (max-width: 680px) {
+  .summary-metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .summary-metrics > div { border: 0; padding: 0; }
+  .summary-plots { grid-template-columns: minmax(0, 1fr); }
+  .summary-section :is(td, th) { padding: 6px 4px; font-size: .8rem; }
+  .report .summary-header h1 { font-size: 1.4rem; }
+}
+
+@media print {
+  @page {
+    margin: 13mm 12mm 16mm;
+    @bottom-left { content: 'Molding process development'; color: #526274; font: 8pt system-ui; }
+    @bottom-right { content: counter(page) ' / ' counter(pages); color: #526274; font: 8pt system-ui; }
+  }
+  :root {
+    color-scheme: light; --text: #172a3a; --muted: #465865; --accent: #184d76;
+    --complete: #075e53; --attention: #81410f; --attention-bg: #fff6e8;
+    --danger: #952618; --danger-bg: #fff0ed; --viz-grid: #d6dfe7; --viz-axis: #607284;
+  }
+  main:has(.report) { display: block; }
+  .report { color: var(--text); font-size: 10pt; line-height: 1.35; }
+  .report-summary { display: block; margin: 0; }
+  .report-summary:not(:last-child) { break-after: page; }
+  .report-summary > * + * { margin-top: 12pt; }
+  .summary-header, .summary-metrics, .summary-plots, .summary-checks, .report .suggestion,
+  .report .banner, .report .method-details, .report tr, .report-study-plots > div { break-inside: avoid; }
+  .report h2, .report h3, .report caption, .report thead { break-after: avoid; }
+  .summary-header { padding-top: 6pt; }
+  .summary-meta { font-size: 8.5pt; }
+  .report .summary-header h1 { font-size: 20pt; }
+  .report h2 { font-size: 13pt; color: var(--accent); }
+  .report-section h3 { font-size: 11pt; }
+  .summary-section { display: block; }
+  .summary-section > * + * { margin-top: 5pt; }
+  .summary-metrics { padding-block: 7pt; }
+  .summary-metrics > div { padding-inline: 7pt; }
+  .summary-checks { padding: 6pt 9pt; }
+  .report table { font-size: 9pt; break-inside: auto; }
+  .report thead { display: table-header-group; }
+  .report table :is(th, td) { white-space: normal; padding: 3pt 5pt; min-width: 0; overflow-wrap: anywhere; }
+  .report th { font-size: 8.5pt; }
+  .report .report-study-list th:first-child { width: 19%; }
+  .report .status-tag { white-space: nowrap; display: inline-block; }
+  .report .table-wrap:has(table:not(.data)) { break-inside: avoid; }
+  .report .report-runs .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .report .report-runs > p { break-after: avoid; }
+  .report .table-wrap { overflow: visible; }
+  .report .report-runs table { table-layout: fixed; break-inside: avoid; margin-bottom: 10pt; }
+  .report .report-runs :is(th, td) { font-size: 8pt; padding: 2pt 3pt; }
+  .report-runs th:first-child { width: 8%; }
+  .report .small, .report .legend, .report .status-tag { font-size: 8.5pt; }
+  .report .tooltip { display: none; }
+  .report .chart figcaption { font-size: 9pt; }
+  .report .chart text { font-size: 11px; }
+  .report :is(.summary-plots, .report-study-plots) .chart text { font-size: 13px; }
+  .report .chart .axis-label { font-size: 13px; }
+  .report .chart svg { max-height: 95mm; }
+  .report img { max-height: 170mm; object-fit: contain; }
+  .report .result-headline { font-size: 10pt; }
+  .report .method-details summary { font-size: 9pt; }
+  .report-series + .report-series { break-before: page; }
+  .report-diagnostics {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10pt;
+    break-inside: avoid; align-items: start;
+  }
+  .report-diagnostics > :is(.charts, .grid-2) { display: contents; }
+  .report-diagnostics > :is(h3, p) { grid-column: 1 / -1; }
+  .report-diagnostics .chart { break-inside: avoid; }
+  .report-diagnostics .chart text { font-size: 12px; }
+  .report .report-study-plots { display: block; }
+  .report-study-plots > div { display: flow-root; padding-block: 6pt; border-top: 1px solid var(--border); }
+  .report-study-plots .chart { float: left; width: 49%; margin: 0 12pt 2pt 0; }
+  .report-study-plots > div > :not(.chart, h3) { margin-left: 51%; margin-top: 4pt; font-size: 9pt; }
+  .report-study-plots .suggestion { padding: 6pt; }
+}

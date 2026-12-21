@@ -8,6 +8,12 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan.
 
 Open a study or the demo to see the mold setup, measurement progress, suggested settings and warnings. Select a setting to review its source measurements. Continue development opens the next unfinished study, DOE task or qualification step. A skipped study contributes no settings. The dashboard uses the same units and calculations as the guide, and opening it leaves the study file unchanged.
 
+## Printable study report
+
+Open **Report** and choose **Summary only** or **Full report**, then **Print or save as PDF**. The summary includes study progress, the qualification checklist and sign-off, process suggestions with their sources, and up to two charts from completed studies. The summary also identifies unfinished work and readings to review. The full report adds the selected detail sections. Switching views preserves your selections.
+
+The summary distinguishes molding study suggestions from the selected DOE setpoint. Confirmation uses the planned readings for each response goal and reports incomplete or out-of-range results. Archived runs remain in the detailed run table and are excluded from active progress. Printed tables repeat the run order across column groups and display up to seven significant digits. Use Excel or CSV for more precision.
+
 ## Revision history
 
 Open **Revision history** beside the save status to save a named checkpoint or review an earlier version. The review shows the changed areas and compares the study name, cavity count and completed runs. **Download version** saves a separate study file. **Restore this version** replaces the whole working copy and saves the current one as **Before restore** so you can undo it.

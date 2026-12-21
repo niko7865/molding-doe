@@ -458,7 +458,7 @@ export function confirmStudy(study: Study): ConfirmationOutcome[] {
   return goalsInUse(study).map(({ series }) => {
     const a = analyzeSeries(study, series)
     const p = predictSeries(a, x)
-    const observed = (conf.values[series.key] ?? []).flatMap((v) => (v === null ? [] : [toDisplay(v, series.quantity, study.units)]))
+    const observed = (conf.values[series.key] ?? []).slice(0, conf.runs).flatMap((v) => (v === null ? [] : [toDisplay(v, series.quantity, study.units)]))
     if (!observed.length) return { series, predicted: p.fit, check: null }
     if (a.splitPlot?.ok) return { series, predicted: p.fit, check: a.splitPlot.confirm(x, observed) }
     if (a.fit.mse === null) return { series, predicted: p.fit, check: null, error: 'The model has no error degrees of freedom, so it gives no interval.' }

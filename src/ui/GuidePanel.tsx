@@ -197,7 +197,7 @@ function viscosityUnit(study: Study) {
   return `${unitLabel('pressure', study.units)}·s`
 }
 
-function ViscosityResultView({ study, report = false }: { study: Study; report?: boolean }) {
+function ViscosityResultView({ study, report = false, chartOnly = false }: { study: Study; report?: boolean; chartOnly?: boolean }) {
   const g = study.guide?.viscosity
   if (!g) return null
   const max = maxPressure(study)
@@ -215,32 +215,36 @@ function ViscosityResultView({ study, report = false }: { study: Study; report?:
       : byShear
         ? `${fmt(r.flatFrom)} 1/s${r.flatSpeed !== null ? ` (about ${formatValue(r.flatSpeed, 'speed', study)})` : ''}`
         : formatValue(r.flatFrom, 'speed', study)
+  const chart = (
+    <ScatterChart
+      title={byShear ? 'Relative viscosity vs effective shear rate' : 'Relative viscosity vs injection speed'}
+      points={r.points.map((p) => ({
+        x: xVal(p),
+        y: visc(p.viscosity),
+        source: rowSource(p.rowIndex,
+          `${formatValue(p.speed, 'speed', study)} · ${fmt(p.shearRate)} 1/s · ${fmt(visc(p.viscosity))} ${viscosityUnit(study)}`,
+          [[0, 'Injection speed'], [1, 'Fill time'], [2, 'Peak pressure']], p.pressureLimited ? 'Pressure-limited' : undefined),
+        label: p.pressureLimited ? 'Pressure-limited' : `${formatValue(p.speed, 'speed', study)} (${fmt(p.shearRate)} 1/s)`,
+        highlight: true,
+        group2: p.pressureLimited,
+      }))}
+      xLabel={byShear ? 'Effective shear rate, 1 / fill time (1/s)' : `Injection speed (${unitLabel('speed', study.units)})`}
+      yLabel={`Relative viscosity (${viscosityUnit(study)})`}
+      guideLabel={flatLabel ? `Level-off point · ${flatLabel}` : undefined}
+      legend={limited.length > 0 ? ['Usable', 'Pressure-limited'] : undefined}
+      connect={!r.smooth}
+      curve={r.smooth ? r.points.flatMap((p) => (p.smoothed === undefined ? [] : [{ x: xVal(p), y: visc(p.smoothed) }])) : undefined}
+      vline={
+        r.flatFrom !== null
+          ? { x: byShear ? r.flatFrom : toDisplay(r.flatFrom, 'speed', study.units), label: 'Levels off' }
+          : undefined
+      }
+    />
+  )
+  if (chartOnly) return chart
   return (
     <>
-      <ScatterChart
-        title={byShear ? 'Relative viscosity vs effective shear rate' : 'Relative viscosity vs injection speed'}
-        points={r.points.map((p) => ({
-          x: xVal(p),
-          y: visc(p.viscosity),
-          source: rowSource(p.rowIndex,
-            `${formatValue(p.speed, 'speed', study)} · ${fmt(p.shearRate)} 1/s · ${fmt(visc(p.viscosity))} ${viscosityUnit(study)}`,
-            [[0, 'Injection speed'], [1, 'Fill time'], [2, 'Peak pressure']], p.pressureLimited ? 'Pressure-limited' : undefined),
-          label: p.pressureLimited ? 'Pressure-limited' : `${formatValue(p.speed, 'speed', study)} (${fmt(p.shearRate)} 1/s)`,
-          highlight: true,
-          group2: p.pressureLimited,
-        }))}
-        xLabel={byShear ? 'Effective shear rate, 1 / fill time (1/s)' : `Injection speed (${unitLabel('speed', study.units)})`}
-        yLabel={`Relative viscosity (${viscosityUnit(study)})`}
-        guideLabel={flatLabel ? `Level-off point · ${flatLabel}` : undefined}
-        legend={limited.length > 0 ? ['Usable', 'Pressure-limited'] : undefined}
-        connect={!r.smooth}
-        curve={r.smooth ? r.points.flatMap((p) => (p.smoothed === undefined ? [] : [{ x: xVal(p), y: visc(p.smoothed) }])) : undefined}
-        vline={
-          r.flatFrom !== null
-            ? { x: byShear ? r.flatFrom : toDisplay(r.flatFrom, 'speed', study.units), label: 'Levels off' }
-            : undefined
-        }
-      />
+      {chart}
       <Suggestion headline={flatLabel ? `Curve levels off at ${flatLabel}` : undefined}>
         {r.flatFrom !== null
           ? 'Set the injection speed close to this knee. Increase it only if the part needs it. Back off for burns, jetting, gate blush or flash.'
@@ -627,7 +631,7 @@ function PressureDropStudy({ study, ws }: { study: Study; ws: Workspace }) {
 
 // 4. Gate seal -------------------------------------------------------------------------------
 
-function GateSealResultView({ study }: { study: Study }) {
+function GateSealResultView({ study, chartOnly = false }: { study: Study; chartOnly?: boolean }) {
   const g = study.guide?.gateSeal
   if (!g) return null
   const r = gateSeal(g, study.cavities)
@@ -636,23 +640,27 @@ function GateSealResultView({ study }: { study: Study }) {
   const multi = r.cavities.length > 1
   const sealed = r.cavities.filter((c) => c.sealTime !== null && !c.stillRising)
   const spread = sealed.length > 1 ? Math.max(...sealed.map((c) => c.sealTime!)) - Math.min(...sealed.map((c) => c.sealTime!)) : 0
+  const chart = (
+    <ScatterChart
+      title={multi ? `Part weight vs hold time (cavity ${r.cavities[r.governing].cavity + 1}, the last to seal, highlighted)` : 'Part weight vs hold time'}
+      points={r.cavities.flatMap((cav, i) => cav.points.map((p) => ({
+        x: p.time, y: mass(p.weight), highlight: i === r.governing, label: multi ? `Cavity ${cav.cavity + 1}` : undefined,
+        source: rowSource(p.rowIndex, `${fmt(p.time)} s · ${formatValue(p.weight, 'mass', study)}`,
+          [[cav.cavity + 1, 'Part weight'], [0, 'Hold time']], `Cavity ${cav.cavity + 1}`),
+      })))}
+      guideLabel={r.suggested !== null ? `Weight plateau from ${fmt(r.sealTime!)} s · Suggested hold ${fmt(r.suggested)} s` : undefined}
+      xBand={r.sealTime !== null ? [r.sealTime, r.points.at(-1)!.time] : undefined}
+      xLabel="Hold time (s)"
+      yLabel={`Part weight (${unitLabel('mass', study.units)})`}
+      connect={!multi && g.smooth === false}
+      curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: mass(p.smoothed) }))}
+      vline={r.sealTime !== null ? { x: r.sealTime, label: 'Gate sealed' } : undefined}
+    />
+  )
+  if (chartOnly) return chart
   return (
     <>
-      <ScatterChart
-        title={multi ? `Part weight vs hold time (cavity ${r.cavities[r.governing].cavity + 1}, the last to seal, highlighted)` : 'Part weight vs hold time'}
-        points={r.cavities.flatMap((cav, i) => cav.points.map((p) => ({
-          x: p.time, y: mass(p.weight), highlight: i === r.governing, label: multi ? `Cavity ${cav.cavity + 1}` : undefined,
-          source: rowSource(p.rowIndex, `${fmt(p.time)} s · ${formatValue(p.weight, 'mass', study)}`,
-            [[cav.cavity + 1, 'Part weight'], [0, 'Hold time']], `Cavity ${cav.cavity + 1}`),
-        })))}
-        guideLabel={r.suggested !== null ? `Weight plateau from ${fmt(r.sealTime!)} s · Suggested hold ${fmt(r.suggested)} s` : undefined}
-        xBand={r.sealTime !== null ? [r.sealTime, r.points.at(-1)!.time] : undefined}
-        xLabel="Hold time (s)"
-        yLabel={`Part weight (${unitLabel('mass', study.units)})`}
-        connect={!multi && g.smooth === false}
-        curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: mass(p.smoothed) }))}
-        vline={r.sealTime !== null ? { x: r.sealTime, label: 'Gate sealed' } : undefined}
-      />
+      {chart}
       <Suggestion tone={r.stillRising ? 'warn' : 'info'} headline={r.stillRising ? 'Gate still open' : `Suggested hold time · ${fmt(r.suggested!)} s`}>
         {r.stillRising
           ? 'The weight is still rising at the longest hold time tested, so the gate hasn’t sealed. Add longer hold times.'
@@ -880,7 +888,7 @@ function GateSealStudy({ study, ws }: { study: Study; ws: Workspace }) {
 
 // 5. Cooling time ----------------------------------------------------------------------------
 
-function CoolingResultView({ study }: { study: Study }) {
+function CoolingResultView({ study, chartOnly = false }: { study: Study; chartOnly?: boolean }) {
   const g = study.guide?.cooling
   if (!g) return null
   const r = coolingTime(g)
@@ -890,26 +898,30 @@ function CoolingResultView({ study }: { study: Study }) {
   const invalidSpec = g.specLow !== undefined && g.specHigh !== undefined && g.specLow > g.specHigh
   const usable: [number, number] | undefined = !invalidSpec && !r.unbracketed && r.shortest !== null
     ? [r.shortest, r.points.at(-1)!.time] : undefined
+  const chart = (
+    <ScatterChart
+      title={`${g.label || 'Measurement'} vs cooling time`}
+      points={r.points.map((p) => ({
+        x: p.time, y: d(p.value)!, highlight: true,
+        source: rowSource(p.rowIndex, `${fmt(p.time)} s · ${formatValue(p.value, g.quantity, study)}`,
+          [[1, g.label || 'Measurement'], [0, 'Cooling time']]),
+      }))}
+      guideLabel={usable
+        ? `${r.basis === 'spec' ? 'In spec' : 'Stable'} · ${fmt(usable[0])}${usable[0] === usable[1] ? '' : `–${fmt(usable[1])}`} s tested${g.smooth === false ? '' : ' · Smoothed'}`
+        : undefined}
+      xBand={usable}
+      xLabel="Cooling time (s)"
+      yLabel={unit ? `${g.label || 'Measurement'} (${unit})` : g.label || 'Measurement'}
+      connect={g.smooth === false}
+      curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: d(p.smoothed)! }))}
+      band={!invalidSpec && (g.specLow !== undefined || g.specHigh !== undefined) ? [d(g.specLow), d(g.specHigh)] : undefined}
+      vline={usable ? { x: usable[0], label: 'Shortest' } : undefined}
+    />
+  )
+  if (chartOnly) return chart
   return (
     <>
-      <ScatterChart
-        title={`${g.label || 'Measurement'} vs cooling time`}
-        points={r.points.map((p) => ({
-          x: p.time, y: d(p.value)!, highlight: true,
-          source: rowSource(p.rowIndex, `${fmt(p.time)} s · ${formatValue(p.value, g.quantity, study)}`,
-            [[1, g.label || 'Measurement'], [0, 'Cooling time']]),
-        }))}
-        guideLabel={usable
-          ? `${r.basis === 'spec' ? 'In spec' : 'Stable'} · ${fmt(usable[0])}${usable[0] === usable[1] ? '' : `–${fmt(usable[1])}`} s tested${g.smooth === false ? '' : ' · Smoothed'}`
-          : undefined}
-        xBand={usable}
-        xLabel="Cooling time (s)"
-        yLabel={unit ? `${g.label || 'Measurement'} (${unit})` : g.label || 'Measurement'}
-        connect={g.smooth === false}
-        curve={g.smooth === false ? undefined : r.points.map((p) => ({ x: p.time, y: d(p.smoothed)! }))}
-        band={!invalidSpec && (g.specLow !== undefined || g.specHigh !== undefined) ? [d(g.specLow), d(g.specHigh)] : undefined}
-        vline={usable ? { x: usable[0], label: 'Shortest' } : undefined}
-      />
+      {chart}
       {invalidSpec ? (
         <Suggestion tone="warn">Spec low is above spec high. Fix the spec limits to find the shortest cooling time.</Suggestion>
       ) : (
@@ -1009,7 +1021,7 @@ function presetRange(study: Study, key: string): [number, number] {
   return [p.low, p.high]
 }
 
-function WindowResultView({ study }: { study: Study }) {
+function WindowResultView({ study, chartOnly = false }: { study: Study; chartOnly?: boolean }) {
   const g = study.guide?.window
   if (!g) return null
   const r = processWindow(g)
@@ -1023,23 +1035,27 @@ function WindowResultView({ study }: { study: Study }) {
     source: rowSource(s.rowIndex, `${formatValue(s.temp, 'temperature', study)} · ${pressureText(s.hold, study)}`,
       [[0, temp], [1, 'Hold pressure']], outcome),
   })
+  const chart = (
+    <ScatterChart
+      title={`Hold pressure vs ${temp.toLowerCase()}`}
+      points={[
+        ...r.good.map((s) => setting(s, 'Good')),
+        ...r.bad.map((s) => ({ ...setting(s, label(s.outcome)), group2: true })),
+      ]}
+      xLabel={`${temp} (${unitLabel('temperature', study.units)})`}
+      yLabel={`Hold pressure (${unitLabel('pressure', study.units)})`}
+      legend={['Good', 'Defect']}
+      guideLabel={r.temp && r.hold
+        ? `Window · ${fmt(t(r.temp[0]))}–${formatValue(r.temp[1], 'temperature', study)} · ${fmt(p(r.hold[0]))}–${pressureText(r.hold[1], study)}`
+        : undefined}
+      box={r.temp && r.hold ? { x: [t(r.temp[0]), t(r.temp[1])], y: [p(r.hold[0]), p(r.hold[1])], label: 'Process window' } : undefined}
+      tooltip={(pt) => `${pt.label} at ${fmt(pt.x)} ${unitLabel('temperature', study.units)}, ${fmt(pt.y)} ${unitLabel('pressure', study.units)}`}
+    />
+  )
+  if (chartOnly) return chart
   return (
     <>
-      <ScatterChart
-        title={`Hold pressure vs ${temp.toLowerCase()}`}
-        points={[
-          ...r.good.map((s) => setting(s, 'Good')),
-          ...r.bad.map((s) => ({ ...setting(s, label(s.outcome)), group2: true })),
-        ]}
-        xLabel={`${temp} (${unitLabel('temperature', study.units)})`}
-        yLabel={`Hold pressure (${unitLabel('pressure', study.units)})`}
-        legend={['Good', 'Defect']}
-        guideLabel={r.temp && r.hold
-          ? `Window · ${fmt(t(r.temp[0]))}–${formatValue(r.temp[1], 'temperature', study)} · ${fmt(p(r.hold[0]))}–${pressureText(r.hold[1], study)}`
-          : undefined}
-        box={r.temp && r.hold ? { x: [t(r.temp[0]), t(r.temp[1])], y: [p(r.hold[0]), p(r.hold[1])], label: 'Process window' } : undefined}
-        tooltip={(pt) => `${pt.label} at ${fmt(pt.x)} ${unitLabel('temperature', study.units)}, ${fmt(pt.y)} ${unitLabel('pressure', study.units)}`}
-      />
+      {chart}
       <Suggestion tone={r.temp && r.hold ? 'info' : 'warn'} headline={r.temp && r.hold ? `${formatValue(r.temp[0], 'temperature', study)} – ${formatValue(r.temp[1], 'temperature', study)} · ${pressureText(r.hold[0], study)} – ${pressureText(r.hold[1], study)}` : undefined}>
         {r.temp && r.hold
           ? `${r.trimmed ? 'Leaving out the defective settings, good parts' : 'Good parts'} span ${temp.toLowerCase()} ${formatValue(r.temp[0], 'temperature', study)} to ${formatValue(r.temp[1], 'temperature', study)} and hold pressure ${pressureText(r.hold[0], study)} to ${pressureText(r.hold[1], study)}. Set the process near the middle of this window; with a DOE, use it as the ranges for the two factors.`
@@ -1345,6 +1361,18 @@ const RESULT_VIEWS: Record<GuideKey, (p: { study: Study }) => ReactNode> = {
   cooling: CoolingResultView,
   window: WindowResultView,
   screwRecovery: ScrewRecoveryResultView,
+}
+
+const HIGHLIGHTS = {
+  viscosity: ViscosityResultView,
+  window: WindowResultView,
+  gateSeal: GateSealResultView,
+  cooling: CoolingResultView,
+}
+
+export function ReportChart({ study, k }: { study: Study; k: keyof typeof HIGHLIGHTS }) {
+  const View = HIGHLIGHTS[k]
+  return <View study={study} chartOnly />
 }
 
 /** A study's chart and suggestion, read-only (for the report). */
