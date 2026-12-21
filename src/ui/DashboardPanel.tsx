@@ -3,6 +3,7 @@ import type { SectionId } from '../app/sections'
 import type { GuideKey } from '../guide/studies'
 import type { Workspace } from '../study/useWorkspace'
 import { HandoffPanel } from './HandoffPanel'
+import { MaterialPlan } from './MaterialPlan'
 import type { Study } from '../study/schema'
 import type { AnalysisView } from './AnalyzePanel'
 import { dashboardData } from './dashboard'
@@ -182,6 +183,7 @@ export function DashboardPanel({ ws, study, go, openGuide, openRun, openSetup }:
           </section>
         </aside>
       </div>
+      <MaterialPlan key={`plan-${study.id}`} study={study} ws={ws} />
       <div className="dash-footer">
         <button className="link" onClick={() => go('intro')}>Introduction and help</button>
         <button className="link" onClick={() => go('report')}>Open report</button>

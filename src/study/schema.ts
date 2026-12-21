@@ -394,6 +394,12 @@ export const studySchema = z.object({
   projectedArea: z.number().positive().optional(),
   /** Cycle time, s. Optional, for melt residence-time check. */
   cycleTime: z.number().positive().optional(),
+  /** Rough planning inputs. Shot mass covers all cavities and runners together. */
+  planning: z.object({
+    shotGrams: z.number().positive().optional(),
+    purgeKg: z.number().nonnegative().optional(),
+    reservePercent: z.number().nonnegative().optional(),
+  }).optional(),
   machine: machineProfileSchema.nullable(),
   /** Missing in files saved before material data existed. */
   material: materialSchema.optional(),

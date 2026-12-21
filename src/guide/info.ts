@@ -1,6 +1,16 @@
 import { plasticPressureFactor, type Study } from '../study/schema'
 import { guideStatus, type GuideKey, type GuideStatus } from './studies'
 
+/** Shared by the entry sheets and the estimate before any readings exist. */
+export const GUIDE_START = {
+  speeds: 10,
+  balanceShots: 5,
+  segments: ['Nozzle (air shot)', 'End of runner', 'Past the gate', 'Part at transfer'],
+  holdSeconds: [1, 2, 3, 4, 5, 6, 7, 8],
+  coolingSteps: 6,
+  backPressuresPsi: [600, 700, 800, 900],
+}
+
 export const GUIDE_STUDIES: { key: GuideKey; title: string; why: string; how: string }[] = [
   {
     key: 'viscosity',

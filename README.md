@@ -8,6 +8,25 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan.
 
 Open a study or the demo to see the mold setup, measurement progress, suggested settings and warnings. Select a setting to review its source measurements. Continue development opens the next unfinished study, DOE task or qualification step. A skipped study contributes no settings. The dashboard uses the same units and calculations as the guide, and opening it leaves the study file unchanged.
 
+### Material and cycle plan
+
+Use the dashboard to estimate resin and cycling time for the entire study, including completed steps. Enter the weight of one full shot (all cavities and runners together) and the cycle time from study setup. The bars compare collected and settling shots. Switch to **Resin** to compare their estimated weights. Net resin excludes allowances. The staging total adds a reserve (10% by default) to net resin, then adds the purge allowance once. Purge, heat-up and setup time are excluded. These are planning estimates, not measured consumption.
+
+The plan uses each study’s row count or its starter layout when empty. Skipped studies and single-cavity balance are excluded.
+
+| Study | Collected shots | Settling shots | Estimated fill |
+| --- | --- | --- | --- |
+| Viscosity curve | 1 per speed | 2 per speed | 95% |
+| Cavity balance | 1 per row | 3 total | 95%, plus optional short shots at their entered fill or 50% if blank |
+| Pressure drop | 1 per segment | 1 per segment | 45% average |
+| Process window | 2 per setting, initially a 3 × 3 grid | 3 per setting | Full |
+| Gate seal | 2 per step including separate pack and hold | 2 per step | Full |
+| Cooling time and screw recovery | 3 per step | 2 per step | Full |
+
+DOE uses active, non-aborted runs in run order. Each run collects the largest of its planned collection, measured shots and pass/fail sample sizes, with consecutive samples. The estimate excludes optional extra cycles between kept shots. It adds run-sheet discards (three shots when barrel usage is unknown) and one shot per planned confirmation run (three by default). A disabled or outdated DOE contributes no shots.
+
+The full report includes a read-only copy of the plan. Deselect **Material and cycle plan** to omit it.
+
 ## Printable study report
 
 Open **Report** and choose **Summary only** or **Full report**, then **Print or save as PDF**. The summary includes study progress, the qualification checklist and sign-off, process suggestions with their sources, and up to two charts from completed studies. The summary also identifies unfinished work and readings to review. The full report adds the selected detail sections. Switching views preserves your selections.

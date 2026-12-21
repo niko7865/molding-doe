@@ -16,6 +16,7 @@ import { SettingsReport } from './ProcessSettings'
 import { PressSizingChecks } from './StudyPanel'
 import { guideSummary } from './guideText'
 import { MaterialChecks } from './MaterialCard'
+import { MaterialPlan } from './MaterialPlan'
 import { materialRows } from './materialText'
 import { QualificationReport } from './QualificationPanel'
 import { confirmationStatus } from '../study/qualification'
@@ -138,7 +139,7 @@ export function ReportPanel({ study }: { study: Study }) {
   const defaults = goals.length ? goals : all.filter((s) => s.stat !== 'cavity' && s.stat !== 'shotSd').map((s) => s.key)
   const [picked, setPicked] = useState<string[] | null>(null)
   const keys = picked ?? defaults
-  const [include, setInclude] = useState({ guide: true, runs: true, analysis: true, optimum: true, tolerances: true, qualification: true })
+  const [include, setInclude] = useState({ plan: true, guide: true, runs: true, analysis: true, optimum: true, tolerances: true, qualification: true })
   const names = useMemo(() => factorNames(study), [study])
   const [printed] = useState(() => new Date().toLocaleDateString())
   const [summaryOnly, setSummaryOnly] = useState(false)
@@ -187,6 +188,7 @@ export function ReportPanel({ study }: { study: Study }) {
           <div className="terms">
             {(
               [
+                ['plan', 'Material and cycle plan'],
                 ['guide', 'Molding studies'],
                 ['runs', 'Run table'],
                 ['analysis', 'Analysis'],
@@ -195,7 +197,7 @@ export function ReportPanel({ study }: { study: Study }) {
                 ['qualification', 'Mold qualification'],
               ] as const
             )
-              .filter(([k]) => doe || k === 'guide' || k === 'qualification')
+              .filter(([k]) => doe || k === 'plan' || k === 'guide' || k === 'qualification')
               .map(([k, label]) => (
                 <label key={k} className="check">
                   <input type="checkbox" checked={include[k]} onChange={(e) => setInclude({ ...include, [k]: e.target.checked })} />
@@ -221,6 +223,7 @@ export function ReportPanel({ study }: { study: Study }) {
 
       {!summaryOnly && <nav className="report-links no-print" aria-label="Report sections">
         <a href="#report-overview">Overview</a>
+        {include.plan && <a href="#report-plan">Material plan</a>}
         {include.guide && <a href="#report-studies">Studies</a>}
         {doe && include.runs && study.runs.length > 0 && <a href="#report-runs">Results</a>}
         {doe && include.analysis && <a href="#report-analysis">Analysis</a>}
@@ -246,6 +249,7 @@ export function ReportPanel({ study }: { study: Study }) {
               </section>
             )}
             {study.material && <MaterialReport study={study} />}
+            {include.plan && <MaterialPlan study={study} />}
 
             {include.guide && (
               <section className="report-section">

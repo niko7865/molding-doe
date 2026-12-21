@@ -144,6 +144,7 @@ export function demoStudy(now = new Date()): Study {
     shotVolume: 82,
     projectedArea: 180,
     cycleTime: 24,
+    planning: { shotGrams: 85, reservePercent: 10 },
     machine: { name: 'Press 7 (200 ton)', maxInjectionPressure: psi(26000), maxInjectionSpeed: 200, maxShotVolume: 220, clampForce: tons(200), maxScrewRpm: 180, screwDiameter: 45 },
     material: {
       name: 'ABS, general purpose (demo grade)',

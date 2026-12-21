@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { SectionId } from '../app/sections'
-import { GUIDE_STUDIES, maxPressure, pressRatio, statusOf } from '../guide/info'
+import { GUIDE_START, GUIDE_STUDIES, maxPressure, pressRatio, statusOf } from '../guide/info'
 import {
   balanceVerdict,
   cavityBalance,
@@ -49,20 +49,19 @@ function patchGuide<K extends GuideKey>(ws: Workspace, key: K, fallback: NonNull
 }
 
 const DEFAULTS: { [K in GuideKey]: (study: Study) => NonNullable<Guide[K]> } = {
-  viscosity: () => ({ rows: Array.from({ length: 10 }, () => ({ speed: null, fillTime: null, pressure: null })) }),
-  balance: (study) => ({ rows: Array.from({ length: 5 }, () => new Array(study.cavities).fill(null)) }),
+  viscosity: () => ({ rows: Array.from({ length: GUIDE_START.speeds }, () => ({ speed: null, fillTime: null, pressure: null })) }),
+  balance: (study) => ({ rows: Array.from({ length: GUIDE_START.balanceShots }, () => new Array(study.cavities).fill(null)) }),
   pressureDrop: () => ({
-    rows: ['Nozzle (air shot)', 'End of runner', 'Past the gate', 'Part at transfer'].map((segment) => ({ segment, pressure: null })),
+    rows: GUIDE_START.segments.map((segment) => ({ segment, pressure: null })),
   }),
-  gateSeal: () => ({ rows: [1, 2, 3, 4, 5, 6, 7, 8].map((time) => ({ time, weight: null })) }),
-  cooling: () => ({ label: 'Critical dimension', quantity: 'length', rows: Array.from({ length: 6 }, () => ({ time: null, value: null })) }),
+  gateSeal: () => ({ rows: GUIDE_START.holdSeconds.map((time) => ({ time, weight: null })) }),
+  cooling: () => ({ label: 'Critical dimension', quantity: 'length', rows: Array.from({ length: GUIDE_START.coolingSteps }, () => ({ time: null, value: null })) }),
   window: () => ({ temperature: 'melt', rows: [] }),
   screwRecovery: (study) => {
     const ratio = pressRatio(study)
-    const startPsi = [600, 700, 800, 900]
     return {
       maxRange: DEFAULT_RECOVERY_RANGE,
-      rows: startPsi.map((p) => ({
+      rows: GUIDE_START.backPressuresPsi.map((p) => ({
         backPressure: fromDisplay(p, 'pressure', 'imperial') / ratio,
         times: [null, null, null],
       })),

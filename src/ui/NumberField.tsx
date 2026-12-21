@@ -18,6 +18,7 @@ interface Props {
   row?: number
   /** Unit to show for a value with no quantity, e.g. "h" or "%". */
   unit?: string
+  placeholder?: string
 }
 
 function format(v: number | undefined, q: Quantity, units: UnitSystem): string {
@@ -33,7 +34,7 @@ function represents(text: string, value: number | undefined, q: Quantity, units:
 }
 
 /** A number input that shows and accepts the user's unit system and reports metric values. */
-export function NumberField({ label, reading, value, quantity, units, onChange, min, integer, hideLabel, row, unit: fixedUnit }: Props) {
+export function NumberField({ label, reading, value, quantity, units, onChange, min, integer, hideLabel, row, unit: fixedUnit, placeholder }: Props) {
   const attributes = useReadingAttributes()
   const [text, setText] = useState(() => format(value, quantity, units))
 
@@ -59,6 +60,7 @@ export function NumberField({ label, reading, value, quantity, units, onChange, 
         inputMode="decimal"
         step={integer ? 1 : 'any'}
         min={min}
+        placeholder={placeholder}
         value={text}
         onChange={(e) => {
           setText(e.target.value)
