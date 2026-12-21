@@ -40,7 +40,7 @@ export type QualificationSettingKey = 'waterDiagram' | 'tempSetpoint' | 'tempSpr
 const QUALIFICATION_SETTING_KEYS: QualificationSettingKey[] = ['waterDiagram', 'tempSetpoint', 'tempSpread', 'signOff']
 
 /** Deep equality for plain JSON data, ignoring key order and keys set to undefined. */
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   const norm = (v: unknown): unknown =>
     Array.isArray(v)
       ? v.map(norm)
@@ -149,10 +149,10 @@ function sameNum(a: number | null | undefined, b: number | null | undefined): bo
 function rowHasData(r: unknown): boolean {
   if (Array.isArray(r)) return r.some((v) => v !== null && v !== undefined)
   if (typeof r !== 'object' || r === null) return false
-  if ('weight' in r) return r.weight !== null || rowHasData((r as { others?: unknown }).others ?? [])
-  if ('weights' in r) return rowHasData(r.weights)
-  if ('value' in r) return r.value !== null
-  if ('pressure' in r) return r.pressure !== null
+  if ('weight' in r) return r.weight !== null || ('time' in r && r.time != null) || ('pressure' in r && r.pressure != null) || rowHasData((r as { others?: unknown }).others ?? [])
+  if ('weights' in r) return ('fill' in r && r.fill != null) || rowHasData(r.weights)
+  if ('value' in r) return r.value !== null || ('time' in r && r.time != null)
+  if ('pressure' in r) return r.pressure !== null || ('speed' in r && (r.speed != null || ('fillTime' in r && r.fillTime != null)))
   if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
   if ('backPressure' in r) return r.backPressure !== null || rowHasData((r as { times?: unknown }).times ?? [])
   return false
@@ -205,7 +205,7 @@ function sameCustomSettings(a: CustomSetting[] | undefined, b: CustomSetting[] |
 
 function hasGuideData(entry: Guide[GuideKey] | undefined): boolean {
   if (!entry) return false
-  if (entry.skipped) return true
+  if (entry.skipped || ('packHold' in entry && entry.packHold)) return true
   if (entry.notes?.trim()) return true
   if (entry.settings && Object.keys(entry.settings).length > 0) return true
   if (entry.customSettings?.some((c) => c.value !== undefined)) return true
@@ -347,13 +347,14 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
       const theirGrid = other.shotValues?.[responseId]
       if (myGrid || theirGrid) {
         hasShots = true
-        const nShots = Math.max(myGrid?.length ?? 0, theirGrid?.length ?? 0)
+        const existing = myGrid ?? [values]
+        const nShots = Math.max(existing.length, theirGrid?.length ?? 0)
         const nCav = values.length
         const mergedGrid: (number | null)[][] = []
         for (let shot = 0; shot < nShots; shot++) {
           const row: (number | null)[] = []
           for (let cavity = 0; cavity < nCav; cavity++) {
-            const v = myGrid?.[shot]?.[cavity] ?? null
+            const v = existing[shot]?.[cavity] ?? null
             const o = theirGrid?.[shot]?.[cavity] ?? null
             if (o === null || sameNum(v, o)) {
               row.push(v)

@@ -58,6 +58,7 @@ function App() {
           {ws.study && (
             <>
               {active !== 'dashboard' && <span className="study-name muted">{ws.study.name || 'Untitled study'}</span>}
+              {press.active && ws.study.handoff && <button className="btn" onClick={ws.saveFile}>Download results</button>}
               <span className={`save-status small ${currentFailed ? 'failed' : ws.saved ? 'saved' : ''}`} role="status">
                 {currentFailed ? 'Save failed' : !ws.persistent ? 'Session only' : ws.saved ? 'Saved in this browser' : 'Saving…'}
               </span>
@@ -120,6 +121,7 @@ function App() {
             </section>
           ) : active === 'dashboard' ? (
             <DashboardPanel
+              ws={ws}
               study={ws.study}
               go={go}
               openGuide={(guide, press) => setPage({ active: 'guide', guide, press })}

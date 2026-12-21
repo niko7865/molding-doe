@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlob } from '../export/download'
 import { demoStudy } from './demo'
 import { parseStudy, serializeStudy, studyFileName } from './file'
-import { mergeStudies, resolveConflict, type Conflict } from './merge'
-import { createStudy, type Study } from './schema'
+import { createStudy, newId, type Study } from './schema'
 import { openStudyStore, type StudySummary } from './storage'
 
 const AUTOSAVE_DELAY_MS = 400
@@ -33,14 +32,10 @@ function clearLastStudyId() {
   }
 }
 
-function downloadStudy(study: Study) {
-  downloadBlob(serializeStudy(study), 'application/json', studyFileName(study))
-}
-
-export interface MergeReport {
-  fileName: string
-  filled: number
-  conflicts: Conflict[]
+export function downloadStudy(study: Study, kind: 'press' | 'results' | 'backup' | 'study' = study.handoff ? 'results' : 'study') {
+  const suffix = kind === 'study' ? '' : ` - ${kind}`
+  const name = studyFileName({ ...study, name: (study.name.trim() || 'study') + suffix })
+  downloadBlob(serializeStudy(study), 'application/json', name)
 }
 
 /**
@@ -54,7 +49,6 @@ export function useWorkspace() {
   const [saveFailure, setSaveFailure] = useState<{ study: Study; message: string } | null>(null)
   const [recent, setRecent] = useState<StudySummary[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [mergeReport, setMergeReport] = useState<MergeReport | null>(null)
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingStudy = useRef<Study | null>(null)
   const didInteract = useRef(false)
@@ -140,7 +134,6 @@ export function useWorkspace() {
       flush()
       setLastStudyId(s.id)
       setStudy(s)
-      setMergeReport(null)
       setError(null)
     },
     [flush],
@@ -175,7 +168,9 @@ export function useWorkspace() {
   const openFile = useCallback(
     async (file: File) => {
       try {
-        open(parseStudy(await file.text()))
+        const incoming = parseStudy(await file.text())
+        // Reopening the issued file must not replace this browser's in-progress copy.
+        open(incoming.handoff ? { ...incoming, id: newId() } : incoming)
         return true
       } catch (e) {
         setError(`${file.name}: ${e instanceof Error ? e.message : String(e)}`)
@@ -183,29 +178,6 @@ export function useWorkspace() {
       }
     },
     [open],
-  )
-
-  const mergeFile = useCallback(
-    async (file: File) => {
-      if (!study) return
-      try {
-        const { merged, conflicts, filled } = mergeStudies(study, parseStudy(await file.text()))
-        update(() => merged)
-        setMergeReport({ fileName: file.name, conflicts, filled })
-        setError(null)
-      } catch (e) {
-        setError(`${file.name}: ${e instanceof Error ? e.message : String(e)}`)
-      }
-    },
-    [study, update],
-  )
-
-  const resolve = useCallback(
-    (conflict: Conflict, pick: 'mine' | 'theirs') => {
-      update((s) => resolveConflict(s, conflict, pick))
-      setMergeReport((r) => r && { ...r, conflicts: r.conflicts.filter((c) => c !== conflict) })
-    },
-    [update],
   )
 
   const saveFile = useCallback(() => {
@@ -217,7 +189,6 @@ export function useWorkspace() {
     flush()
     clearLastStudyId()
     setStudy(null)
-    setMergeReport(null)
     refreshRecent()
   }, [flush, refreshRecent])
 
@@ -246,15 +217,11 @@ export function useWorkspace() {
       else saveFile()
     },
     error,
-    mergeReport,
     dismissError: () => setError(null),
-    dismissMergeReport: () => setMergeReport(null),
     create,
     openDemo,
     openRecent,
     openFile,
-    mergeFile,
-    resolve,
     saveFile,
     update,
     close,

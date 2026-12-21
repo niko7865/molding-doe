@@ -8,6 +8,15 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan.
 
 Open a study or the demo to see the mold setup, measurement progress, suggested settings and warnings. Select a setting to review its source measurements. Continue development opens the next unfinished study, DOE task or qualification step. A skipped study contributes no settings. The dashboard uses the same units and calculations as the guide, and opening it leaves the study file unchanged.
 
+## Technician handoff
+
+1. On the master dashboard, choose **Prepare press copy**. Add a shift, instructions and a starting task if needed. Download the full study and transfer the `- press.doe.json` file to the tablet.
+2. On the tablet, choose **Open study file**, check the assignment and enter **Press mode**. To resume later, select the saved press copy in **In this browser**. Opening the file again starts a separate copy.
+3. Choose **Download results** and transfer the `- results.doe.json` file back. Partial readings are included. Both devices need a version with handoff support. There is no automatic sync.
+4. In the original master, choose **Merge results from file**. Review the changes, choose which conflicting values to keep, and optionally download a master backup. **Apply merge** updates the master. **Cancel** leaves it unchanged.
+
+The handoff returns molding study data and DOE results, including run notes and statuses. DOE readings are compared by shot and cavity. A decision on a molding study table, short-shot series or pack-and-hold group replaces that entire group. The master retains its design, response specifications, analysis and qualification records.
+
 ## Development
 
 ```sh

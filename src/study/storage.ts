@@ -20,6 +20,10 @@ export interface StudyStore {
   remove(id: string): Promise<void>
 }
 
+function workingName(study: Study) {
+  return study.handoff ? `${study.name} · Press copy${study.handoff.technician ? ' · ' + study.handoff.technician : ''}` : study.name
+}
+
 const DB_NAME = 'molding-doe'
 const STORE = 'studies'
 
@@ -65,7 +69,7 @@ export class IndexedDbStudyStore implements StudyStore {
   async save(study: Study): Promise<void> {
     const row: Row = {
       id: study.id,
-      name: study.name,
+      name: workingName(study),
       updatedAt: study.updatedAt,
       runs: study.runs.length,
       json: serializeStudy(study),
@@ -90,7 +94,7 @@ export class MemoryStudyStore implements StudyStore {
 
   async list(): Promise<StudySummary[]> {
     return [...this.rows.values()]
-      .map(({ id, name, updatedAt, runs }) => ({ id, name, updatedAt, runs: runs.length }))
+      .map((study) => ({ id: study.id, name: workingName(study), updatedAt: study.updatedAt, runs: study.runs.length }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 

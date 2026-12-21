@@ -1,0 +1,30 @@
+.handoff {
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+  padding: 12px 20px; overflow-wrap: anywhere;
+}
+.card .handoff { padding: 10px 14px; background: var(--bg); }
+.handoff h3 { margin: 0; font-size: 1rem; }
+.handoff-body { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.handoff-body .grid { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.handoff .row { align-items: center; }
+.handoff.press-copy { border-left: 4px solid var(--accent); }
+.handoff-notes { padding: 10px 14px; border-radius: 6px; white-space: pre-wrap; background: var(--info-bg); }
+.handoff-summary { display: flex; flex-wrap: wrap; column-gap: 24px; row-gap: 4px; padding: 10px 14px; border-radius: 6px; background: var(--info-bg); }
+.handoff-summary strong { font-size: 1.125rem; color: var(--accent); }
+.merge-choice { min-width: 0; margin: 0; padding: 0; border: none; }
+.merge-choice legend { font-weight: 600; padding: 0; }
+.merge-choice > div { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 6px; }
+.merge-choice label {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px; cursor: pointer;
+  background: var(--surface); border-radius: 8px; border: 1px solid var(--border);
+}
+.merge-choice label:has(:checked) { border-color: var(--accent); background: var(--info-bg); }
+.merge-choice input { width: 20px; height: 20px; min-height: 20px; flex: none; margin: 2px 0; accent-color: var(--accent); }
+.merge-choice span { min-width: 0; white-space: pre-wrap; }
+.merge-choice strong { display: block; color: var(--accent); }
+@media screen and (max-width: 660px) {
+  .handoff { padding: 12px; }
+  .handoff .row, .handoff .btn { width: 100%; }
+  .merge-choice > div { grid-template-columns: minmax(0, 1fr); }
+}

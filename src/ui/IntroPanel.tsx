@@ -1,3 +1,4 @@
+import { FilePicker } from './FilePicker'
 import type { SectionId } from '../app/sections'
 import { GUIDE_STUDIES } from '../guide/info'
 import type { Workspace } from '../study/useWorkspace'
@@ -22,6 +23,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
               Start a study
             </button>
           )}
+          {!ws.study && <FilePicker label="Open study file…" onFile={async (file) => { if (await ws.openFile(file)) go('dashboard') }} />}
           <button
             className="btn"
             onClick={() => {
@@ -32,6 +34,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
             Explore the demo study
           </button>
         </div>
+        {ws.error && <p role="alert" className="warn">{ws.error}</p>}
         <p className="muted small">Explore all {GUIDE_STUDIES.length} studies, a confirmed DOE and the qualification report for a two-cavity housing.</p>
         {!ws.study && ws.recent.length > 0 && (
           <div className="recent-intro">
@@ -90,7 +93,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
         <ul className="intro-list">
           <li>Everything stays in this browser. Nothing is sent to a server, and the site works offline once it has loaded.</li>
           <li>Check the save status in the header as you work. To share it or keep it safe, use Save study file and open it again on any computer.</li>
-          <li>Technicians can enter results on a tablet and send the file back; Merge results from file copies them into your copy.</li>
+          <li>Prepare a press copy on the dashboard. Technicians can open it here, record measurements and download results for the engineer to review.</li>
           <li>Pressures show in psi, clamp force in US tons and temperatures in °F, as on the presses. The metric/imperial switch changes part measurements, speeds and volumes.</li>
         </ul>
       </section>

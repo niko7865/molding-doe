@@ -611,7 +611,7 @@ export function RunPanel({ ws, study, go, initialRun, press }: { press: PressMod
             </div>
           )}
         </div>
-        <p className="muted small">On a tablet at the press, run mode shows one run per screen. When you are done, save the study file and merge it into the engineer's copy from the Study tab.</p>
+        <p className="muted small">Run mode shows one run per screen. Use Technician handoff on the dashboard to prepare a press copy or return results.</p>
       </section>
       {addingCustom && (
         <AddCustomRunCard

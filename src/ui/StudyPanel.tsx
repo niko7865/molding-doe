@@ -1,45 +1,17 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { GUIDE_STUDIES } from '../guide/info'
 import type { SectionId } from '../app/sections'
+import type { Quantity } from '../study/units'
 import { syncResults } from '../study/design'
-import { FILE_EXTENSION } from '../study/file'
-import type { Conflict, QualificationSettingKey } from '../study/merge'
+import { FilePicker } from './FilePicker'
+import { HandoffPanel } from './HandoffPanel'
 import { checkPressSizing } from '../study/presets'
-import { flowToDisplay, flowUnit } from '../study/qualification'
 import { doeEnabled, type MachineLimit, type Study } from '../study/schema'
-import { SETTINGS } from '../study/settings'
-import { deltaToDisplay, toDisplay, unitLabel, type Quantity } from '../study/units'
 import type { Workspace } from '../study/useWorkspace'
-import { fmt } from './chartUtils'
 import { useDialog } from './dialogContext'
 import { formatValue } from './format'
 import { MaterialCard } from './MaterialCard'
 import { NumberField } from './NumberField'
-import { studyTitle } from './settingsText'
-
-const ACCEPT = `${FILE_EXTENSION},.json,application/json`
-
-function FilePicker({ label, onFile, primary }: { label: string; onFile: (f: File) => void; primary?: boolean }) {
-  const input = useRef<HTMLInputElement>(null)
-  return (
-    <>
-      <button className={primary ? 'btn primary' : 'btn'} onClick={() => input.current?.click()}>
-        {label}
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept={ACCEPT}
-        hidden
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f) onFile(f)
-          e.target.value = ''
-        }}
-      />
-    </>
-  )
-}
 
 function Banner({ kind, children, onClose }: { kind: 'error' | 'info'; children: ReactNode; onClose: () => void }) {
   return (
@@ -131,236 +103,6 @@ const MACHINE_FIELDS: { key: MachineLimit; label: string; quantity: Quantity }[]
   { key: 'maxScrewRpm', label: 'Max screw speed', quantity: 'rotation' },
 ]
 
-function conflictLabel(c: Conflict, study: Study): string {
-  if (c.field === 'guide') {
-    const title = studyTitle(c.studyKey)
-    switch (c.part) {
-      case 'setting':
-        return `Molding study: ${title} — ${SETTINGS.find((s) => s.key === c.settingKey)?.label ?? c.settingKey}`
-      case 'rows':
-        return `Molding study: ${title} — measurements`
-      case 'series':
-        return `Molding study: ${title} — short-shot series`
-      case 'packHold':
-        return `Molding study: ${title} — pack and hold`
-      case 'notes':
-        return `Molding study: ${title} — notes`
-      case 'skipped':
-        return `Molding study: ${title} — skipped status`
-      case 'customSettings':
-        return `Molding study: ${title} — custom settings`
-      case 'options':
-        return `Molding study: ${title} — options`
-    }
-  }
-  if (c.field === 'confirmation') {
-    const [respId, stat] = c.seriesKey.split(':')
-    const resp = study.responses.find((r) => r.id === respId)?.name ?? c.seriesKey
-    const suffix = stat === 'mean' ? ' (cavity mean)' : stat === 'sd' ? ' (cavity SD)' : stat?.startsWith('c') ? ` (cavity ${stat.slice(1)})` : ''
-    return `Confirmation run ${c.runIndex + 1}, ${resp}${suffix}`
-  }
-  if (c.field === 'spec') {
-    const response = study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId
-    return `${response} — ${c.key === 'specLow' ? 'spec low' : c.key === 'specHigh' ? 'spec high' : 'target'}`
-  }
-  if (c.field === 'baseline') {
-    return `${study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId} — baseline shots`
-  }
-  if (c.field === 'qualification') {
-    switch (c.part) {
-      case 'checklist':
-        return `Qualification checklist — ${c.mine.label}`
-      case 'waterLine':
-        return `Water line ${c.mine.circuit || c.id}`
-      case 'tempPoint':
-        return `Mold temperature — ${c.mine.location || c.id}`
-      case 'setting':
-        return `Qualification — ${QUALIFICATION_SETTING_LABEL[c.id]}`
-    }
-  }
-  const run = `Run ${c.runOrder}`
-  if (c.field === 'result') {
-    const response = study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId
-    const cavity = study.cavities > 1 ? `, cavity ${c.cavity + 1}` : ''
-    return `${run}, ${response}${cavity}`
-  }
-  if (c.field === 'shotValue') {
-    const resp = study.responses.find((r) => r.id === c.responseId)
-    const response = resp?.name ?? c.responseId
-    const cavity = resp?.perCavity && study.cavities > 1 ? `, cavity ${c.cavity + 1}` : ''
-    return `${run}, ${response}, shot ${c.shot + 1}${cavity}`
-  }
-  return `${run}, ${c.field}`
-}
-
-function guideOptionSummary(entry: Record<string, unknown>, study: Study): string {
-  const parts: string[] = []
-  if (entry.threshold !== undefined) parts.push(`threshold ${entry.threshold}%`)
-  if (entry.xAxis !== undefined) parts.push(`x-axis ${entry.xAxis}`)
-  if (entry.method !== undefined) parts.push(`method ${entry.method === 'wr' ? 'Wareham & Ratzlaff' : String(entry.method)}`)
-  if (entry.smooth !== undefined) parts.push(`smoothing ${entry.smooth ? 'on' : 'off'}`)
-  if (entry.gate !== undefined) parts.push(`${String(entry.gate)} gate`)
-  if (entry.allowable !== undefined) parts.push(`allowable ${entry.allowable}%`)
-  if (entry.tolerance !== undefined) parts.push(`tolerance ${entry.tolerance}%`)
-  if (entry.temperature !== undefined) parts.push(`${entry.temperature} temp`)
-  if (entry.label !== undefined) parts.push(String(entry.label))
-  const q = (entry.quantity as Quantity | undefined) ?? 'none'
-  if (typeof entry.specLow === 'number') parts.push(`low ${formatValue(entry.specLow, q, study)}`)
-  if (typeof entry.specHigh === 'number') parts.push(`high ${formatValue(entry.specHigh, q, study)}`)
-  if (typeof entry.rpm === 'number') parts.push(`${entry.rpm} rpm`)
-  if (typeof entry.maxRange === 'number') parts.push(`max range ${entry.maxRange} s`)
-  return parts.join(', ') || 'defaults'
-}
-
-function guideRowPreview(studyKey: string, rows: unknown[], study: Study): string {
-  const nonEmpty = rows.filter((r) => {
-    if (Array.isArray(r)) return r.some((v) => v !== null && v !== undefined)
-    if (typeof r !== 'object' || r === null) return false
-    if ('weight' in r) return r.weight !== null
-    if ('value' in r) return r.value !== null
-    if ('pressure' in r) return r.pressure !== null
-    if ('temp' in r) return r.temp !== null || (r as { hold?: unknown }).hold !== null
-    if ('backPressure' in r) return r.backPressure !== null || (Array.isArray((r as { times?: unknown }).times) && ((r as { times?: unknown[] }).times ?? []).some((v) => v !== null))
-    return false
-  })
-  const count = `${nonEmpty.length} row${nonEmpty.length === 1 ? '' : 's'}`
-  const first = nonEmpty[0]
-  if (!first) return count
-  if (studyKey === 'viscosity' && typeof first === 'object' && first !== null) {
-    const r = first as { speed: number | null; fillTime: number | null; pressure: number | null }
-    const bits = [
-      r.speed !== null ? formatValue(r.speed, 'speed', study) : null,
-      r.fillTime !== null ? `${r.fillTime} s` : null,
-      r.pressure !== null ? formatValue(r.pressure, 'pressure', study) : null,
-    ].filter(Boolean)
-    return bits.length ? `${count} (${bits.join(', ')}…)` : count
-  }
-  if (studyKey === 'gateSeal' && typeof first === 'object' && first !== null) {
-    const r = first as { time: number | null; weight: number | null }
-    return `${count} (${r.time ?? '?'} s: ${r.weight !== null ? formatValue(r.weight, 'mass', study) : '?'}…)`
-  }
-  if (studyKey === 'cooling' && typeof first === 'object' && first !== null) {
-    const r = first as { time: number | null; value: number | null }
-    return `${count} (${r.time ?? '?'} s: ${r.value ?? '?'}…)`
-  }
-  if (studyKey === 'pressureDrop' && typeof first === 'object' && first !== null) {
-    const r = first as { segment: string; pressure: number | null }
-    return `${count} (${r.segment || 'Segment'}: ${r.pressure !== null ? formatValue(r.pressure, 'pressure', study) : '?'}…)`
-  }
-  if (studyKey === 'window' && typeof first === 'object' && first !== null) {
-    const r = first as { temp: number | null; hold: number | null; outcome: string }
-    return `${count} (${r.temp !== null ? formatValue(r.temp, 'temperature', study) : '?'}, ${r.hold !== null ? formatValue(r.hold, 'pressure', study) : '?'}: ${r.outcome}…)`
-  }
-  if (studyKey === 'screwRecovery' && typeof first === 'object' && first !== null) {
-    const r = first as { backPressure: number | null }
-    return `${count} (${r.backPressure !== null ? formatValue(r.backPressure, 'pressure', study) : '?'}…)`
-  }
-  return count
-}
-
-function guideSeriesPreview(rows: unknown[]): string {
-  const nonEmpty = rows.filter((r) => {
-    if (typeof r !== 'object' || r === null) return false
-    const sr = r as { fill?: unknown; weights?: unknown }
-    return (typeof sr.fill === 'number' && Number.isFinite(sr.fill)) || (Array.isArray(sr.weights) && sr.weights.some((v) => v !== null && v !== undefined))
-  })
-  const count = `${nonEmpty.length} row${nonEmpty.length === 1 ? '' : 's'}`
-  const first = nonEmpty[0] as { fill?: number | null } | undefined
-  if (!first) return count
-  return first.fill !== null && first.fill !== undefined ? `${count} (${first.fill}% fill…)` : count
-}
-
-const QUALIFICATION_SETTING_LABEL: Record<QualificationSettingKey, string> = {
-  waterDiagram: 'water-line diagram',
-  tempSetpoint: 'mold temperature target',
-  tempSpread: 'allowed temperature spread',
-  signOff: 'sign-off',
-}
-
-function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study): string {
-  if (c.field === 'spec') {
-    const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
-    return formatValue(c[side], q, study)
-  }
-  if (c.field === 'baseline') {
-    const vals = c[side]
-    const mean = vals.reduce((a, b) => a + b, 0) / Math.max(1, vals.length)
-    const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
-    return `${vals.length} shots, mean ${formatValue(mean, q, study)}`
-  }
-  if (c.field === 'qualification') {
-    switch (c.part) {
-      case 'checklist': {
-        const it = c[side]
-        return it.done ? `done${it.date ? ` ${it.date}` : ''}${it.initials ? ` (${it.initials})` : ''}` : 'not done'
-      }
-      case 'waterLine': {
-        const w = c[side]
-        const flow = w.flowRate !== undefined ? `${fmt(flowToDisplay(w.flowRate, study.units))} ${flowUnit(study.units)}` : 'no flow'
-        return `${w.portIn || '?'} → ${w.portOut || '?'}, ${flow}${w.supplyTemp !== undefined ? `, ${formatValue(w.supplyTemp, 'temperature', study)}` : ''}`
-      }
-      case 'tempPoint': {
-        const p = c[side]
-        return p.measured !== null ? formatValue(p.measured, 'temperature', study) : '(blank)'
-      }
-      case 'setting': {
-        const v = c[side]
-        if (v === undefined) return '(blank)'
-        if (c.id === 'tempSetpoint') return formatValue(v as number, 'temperature', study)
-        if (c.id === 'tempSpread') return `± ${fmt(deltaToDisplay(v as number, 'temperature', study.units))} ${unitLabel('temperature', study.units)}`
-        if (c.id === 'waterDiagram') return 'image'
-        const so = v as { approvedBy?: string; date?: string }
-        return [so.approvedBy, so.date].filter(Boolean).join(', ') || '(empty)'
-      }
-    }
-  }
-  if (c.field === 'guide') {
-    const entry = c[side]
-    switch (c.part) {
-      case 'skipped':
-        return entry.skipped ? 'skipped' : 'not skipped'
-      case 'notes': {
-        const txt = entry.notes?.trim() ?? ''
-        return txt.length > 60 ? `${txt.slice(0, 57)}…` : txt || '(empty)'
-      }
-      case 'setting': {
-        const v = entry.settings?.[c.settingKey!]
-        if (v === undefined) return '(blank)'
-        const q = SETTINGS.find((s) => s.key === c.settingKey)?.quantity ?? 'temperature'
-        return formatValue(v, q, study)
-      }
-      case 'customSettings': {
-        const list = (entry.customSettings ?? []).filter((x) => x.value !== undefined)
-        return list.map((x) => `${x.name || 'Custom'}: ${formatValue(x.value!, x.quantity, study)}`).join(', ') || '(none)'
-      }
-      case 'options':
-        return guideOptionSummary(entry as Record<string, unknown>, study)
-      case 'rows':
-        return guideRowPreview(c.studyKey, 'rows' in entry && Array.isArray(entry.rows) ? entry.rows : [], study)
-      case 'series':
-        return guideSeriesPreview('series' in entry && Array.isArray(entry.series) ? entry.series : [])
-      case 'packHold': {
-        const ph = 'packHold' in entry ? (entry.packHold as { packTime?: number | null; pressureRows?: unknown[]; timeRows?: unknown[] } | undefined) : undefined
-        if (!ph) return '(empty)'
-        const n = (ph.pressureRows ?? []).length + (ph.timeRows ?? []).length
-        return `${ph.packTime !== null && ph.packTime !== undefined ? `pack ${ph.packTime} s, ` : ''}${n} row${n === 1 ? '' : 's'}`
-      }
-    }
-  }
-  if (c.field === 'confirmation') {
-    const [respId] = c.seriesKey.split(':')
-    const resp = study.responses.find((r) => r.id === respId)
-    const q = resp?.kind === 'continuous' ? resp.quantity : 'none'
-    const unit = unitLabel(q, study.units)
-    return `${Number(toDisplay(c[side], q, study.units).toPrecision(6))}${unit ? ' ' + unit : ''}`
-  }
-  const v = c[side]
-  if ((c.field !== 'result' && c.field !== 'shotValue') || typeof v !== 'number') return String(v) || '(empty)'
-  const q = study.responses.find((r) => r.id === c.responseId)?.quantity ?? 'none'
-  const unit = unitLabel(q, study.units)
-  return `${Number(toDisplay(v, q, study.units).toPrecision(6))}${unit ? ' ' + unit : ''}`
-}
-
 export function PressSizingChecks({ study }: { study: Study }) {
   const sizing = checkPressSizing(study)
   if (!sizing.shot && !sizing.residence && !sizing.clamp && !sizing.needsRatio) return null
@@ -418,15 +160,13 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
         <div className="row spread">
           <h2>Study</h2>
           <div className="row">
-            <button className="btn primary" onClick={ws.saveFile}>
-              Save study file
-            </button>
-            <FilePicker label="Merge results from file…" onFile={ws.mergeFile} />
+            {!study.handoff && <button className="btn primary" onClick={ws.saveFile}>Save study file</button>}
             <button className="btn" onClick={ws.close}>
               Close
             </button>
           </div>
         </div>
+        <HandoffPanel key={study.id} ws={ws} study={study} />
         <label className="field">
           <span>Name</span>
           <input value={study.name} onChange={(e) => set({ name: e.target.value })} />
@@ -586,39 +326,6 @@ function StudyEditor({ ws, study, go }: { ws: Workspace; study: Study; go?: (id:
 
       <MaterialCard ws={ws} study={study} />
 
-      {ws.mergeReport && (
-        <section className="card">
-          <div className="row spread">
-            <h2>Merged {ws.mergeReport.fileName}</h2>
-            {ws.mergeReport.conflicts.length === 0 && (
-              <button className="link" onClick={ws.dismissMergeReport}>
-                Done
-              </button>
-            )}
-          </div>
-          <p>
-            {ws.mergeReport.filled} value{ws.mergeReport.filled === 1 ? '' : 's'} copied in.{' '}
-            {ws.mergeReport.conflicts.length > 0
-              ? `${ws.mergeReport.conflicts.length} differ between the two copies. Pick which to keep:`
-              : 'Nothing conflicted.'}
-          </p>
-          {ws.mergeReport.conflicts.length > 0 && (
-            <ul className="list">
-              {ws.mergeReport.conflicts.map((c, i) => (
-                <li key={i}>
-                  <span className="grow">{conflictLabel(c, study)}</span>
-                  <button className="btn" onClick={() => ws.resolve(c, 'mine')}>
-                    Keep mine: {conflictValue(c, 'mine', study)}
-                  </button>
-                  <button className="btn" onClick={() => ws.resolve(c, 'theirs')}>
-                    Use file: {conflictValue(c, 'theirs', study)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
       {go && (
         <div className="row">
           <button className="btn primary" onClick={() => go('guide')}>

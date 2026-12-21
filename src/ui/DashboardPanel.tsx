@@ -1,12 +1,15 @@
 import { useMemo } from 'react'
 import type { SectionId } from '../app/sections'
 import type { GuideKey } from '../guide/studies'
+import type { Workspace } from '../study/useWorkspace'
+import { HandoffPanel } from './HandoffPanel'
 import type { Study } from '../study/schema'
 import type { AnalysisView } from './AnalyzePanel'
 import { dashboardData } from './dashboard'
 import { formatValue } from './format'
 
 interface Props {
+  ws: Workspace
   study: Study
   go: (section: SectionId, view?: AnalysisView) => void
   openGuide: (key: GuideKey, press?: boolean) => void
@@ -16,7 +19,7 @@ interface Props {
 
 const labels = { done: 'Done', open: 'Open', skipped: 'Skipped' }
 
-export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Props) {
+export function DashboardPanel({ ws, study, go, openGuide, openRun, openSetup }: Props) {
   const data = useMemo(() => dashboardData(study), [study])
   const { studies, settings, notices, done, skipped, nextStudy, doe, runs, finished, pending, stale, confirmed, checklist, checked, signed } = data
   const needsSetup = study.createdAt === study.updatedAt && !study.guide && !study.goal.trim() && !study.machine && !study.material && !doe
@@ -33,7 +36,9 @@ export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Pro
   }
   function startPress() {
     const run = pending ?? runs[0]
-    if (!nextStudy && run && !stale && study.responses.length) openRun(run.id, true)
+    const assigned = study.handoff?.start ?? 'auto'
+    if (assigned !== 'auto' && assigned !== 'run') openGuide(assigned, true)
+    else if ((assigned === 'run' || !nextStudy) && run && !stale && study.responses.length) openRun(run.id, true)
     else openGuide((nextStudy ?? studies[0]).key, true)
   }
   const next = nextAction()
@@ -50,11 +55,15 @@ export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Pro
             {study.goal && <p className="muted">{study.goal}</p>}
           </div>
           <div className="dash-next">
-            <button className="btn primary" onClick={next.action}>
-              {next.label ? 'Continue development' : 'View report'} <span aria-hidden="true">→</span>
-            </button>
-            {next.label && <span className="small muted">Next · {next.label}</span>}
-            <button className="btn" onClick={startPress}>Press mode</button>
+            {!study.handoff && (
+              <>
+                <button className="btn primary" onClick={next.action}>
+                  {next.label ? 'Continue development' : 'View report'} <span aria-hidden="true">→</span>
+                </button>
+                {next.label && <span className="small muted">Next · {next.label}</span>}
+              </>
+            )}
+            <button className={study.handoff ? 'btn primary' : 'btn'} onClick={startPress}>Press mode</button>
           </div>
         </div>
         <div className="dash-setup">
@@ -68,6 +77,7 @@ export function DashboardPanel({ study, go, openGuide, openRun, openSetup }: Pro
         </div>
       </section>
 
+      <HandoffPanel key={study.id} ws={ws} study={study} />
       <div className="dash-body">
         <section className="card dash-studies">
           <div className="row spread">

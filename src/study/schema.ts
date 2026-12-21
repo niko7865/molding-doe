@@ -363,7 +363,20 @@ export const qualificationSchema = z.object({
     .optional(),
 })
 
+// A press copy is an independent working study. Its original readings travel with
+// it so the engineer can distinguish tablet edits from unchanged, older values.
+const handoffSchema = z.object({
+  masterId: z.string().min(1),
+  preparedAt: z.string(),
+  technician: z.string(),
+  instructions: z.string(),
+  start: z.enum(['auto', 'viscosity', 'balance', 'pressureDrop', 'window', 'gateSeal', 'cooling', 'screwRecovery', 'run']),
+  guide: guideSchema.optional(),
+  runs: z.array(runSchema.pick({ id: true, results: true, shotValues: true, notes: true, status: true, abortReason: true })),
+})
+
 export const studySchema = z.object({
+  handoff: handoffSchema.optional(),
   schemaVersion: z.literal(SCHEMA_VERSION),
   id: z.string(),
   name: z.string(),
