@@ -3,7 +3,8 @@ import type { Material } from './schema'
 
 const DEFAULT_TIMESTAMP = '2026-01-01T00:00:00.000Z'
 
-const fToC = (f: number) => Math.round(((f - 32) * 5) / 9)
+/** Exact conversion (no rounding) so the °F values written below show unchanged in the app. */
+const fToC = (f: number) => ((f - 32) * 5) / 9
 
 interface DefaultSpec {
   id: string
@@ -35,6 +36,9 @@ const VERIFY = 'Generic starting values — verify against supplier datasheet.'
  * populated with typical generic industry processing ranges in metric storage units.
  *
  * Temperatures in `make(...)` are written in °F for readability and converted to °C.
+ *
+ * Max screw surface speeds (mm/s) for unfilled PP, HDPE, LDPE and rigid PVC are the maximums in Tat Ming's
+ * "How to select a plastic injection moulding machine", table 7 (PP 850, HDPE 800, LDPE 750, UPVC 200).
  */
 export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
   make('abs', 'ABS', [425, 485], [120, 175], [0.4, 0.7], {
@@ -114,7 +118,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 4,
     meltFlow: 2,
     maxRegrind: 15,
-    maxSurfaceSpeed: 80,
+    maxSurfaceSpeed: 200,
     notes: `Amorphous, heat/shear sensitive. Use low-compression screw and purge on shutdown. ${VERIFY}`,
   }),
   make('gpps', 'PS (general purpose)', [390, 480], [70, 140], [0.4, 0.7], {
@@ -144,7 +148,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 12,
     maxRegrind: 25,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 850,
     notes: `Semi-crystalline. Non-hygroscopic; drying usually unnecessary unless wet. MFR typical @ 230 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pp-co', 'PP (copolymer)', [395, 475], [70, 130], [1.0, 1.8], {
@@ -154,7 +158,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 10,
     meltFlow: 12,
     maxRegrind: 25,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 850,
     notes: `Semi-crystalline. Non-hygroscopic; drying usually unnecessary unless wet. MFR typical @ 230 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pp-gf30', 'PP 30% glass', [435, 500], [105, 160], [0.2, 0.6], {
@@ -184,7 +188,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 12,
     meltFlow: 8,
     maxRegrind: 25,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 800,
     notes: `Semi-crystalline. Non-hygroscopic; drying rarely needed. MFR typical @ 190 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('ldpe', 'LDPE', [365, 455], [60, 115], [1.5, 2.5], {
@@ -194,7 +198,7 @@ export const DEFAULT_MATERIAL_SPECS: DefaultSpec[] = [
     maxResidence: 12,
     meltFlow: 10,
     maxRegrind: 25,
-    maxSurfaceSpeed: 300,
+    maxSurfaceSpeed: 750,
     notes: `Semi-crystalline. Non-hygroscopic; drying rarely needed. MFR typical @ 190 °C / 2.16 kg. ${VERIFY}`,
   }),
   make('pa6', 'PA6 (nylon 6)', [465, 520], [140, 205], [0.8, 1.5], {

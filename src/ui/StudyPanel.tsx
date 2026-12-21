@@ -2,7 +2,15 @@ import { useState, type ReactNode } from 'react'
 import { GUIDE_STUDIES } from '../guide/info'
 import type { SectionId } from '../app/sections'
 import { syncResults } from '../study/design'
-import { cloneMachineProfile, hasMachineData, hasMaterialData, normalizedName } from '../study/library'
+import {
+  cloneMachineProfile,
+  hasMachineData,
+  hasMaterialData,
+  hasRecordedData,
+  normalizedName,
+  pressureReadoutText,
+  pressureSetupChanged,
+} from '../study/library'
 import { FilePicker } from './FilePicker'
 import { HandoffPanel } from './HandoffPanel'
 import { checkPressSizing } from '../study/presets'
@@ -374,11 +382,20 @@ export function StudyPanel({ ws, go }: { ws: Workspace; go?: (id: SectionId) => 
 
   const applyMachine = async (profile: MachineProfile): Promise<boolean> => {
     if (!study) return false
-    if (hasMachineData(study.machine)) {
+    const readoutChanges = hasRecordedData(study) && pressureSetupChanged(study.machine, profile)
+    if (hasMachineData(study.machine) || readoutChanges) {
+      const replace = hasMachineData(study.machine)
+        ? `Replace "${study.machine?.name || 'current press'}" with "${profile.name}"?`
+        : `Use "${profile.name}" for this study?`
+      const warning = readoutChanges
+        ? ` Pressures already entered in this study were read as ${pressureReadoutText(study.machine)}. "${profile.name}" shows ${pressureReadoutText(profile)}. ` +
+          'Those pressures are not converted, so they will be read with the new setup. Only continue if they were read from this press.'
+        : ''
       const ok = await dialog.confirm({
-        title: 'Replace study press',
-        message: `Replace "${study.machine?.name || 'current press'}" with "${profile.name}"?`,
-        confirmLabel: 'Replace',
+        title: readoutChanges ? 'Press pressure setup differs' : 'Replace study press',
+        message: replace + warning,
+        confirmLabel: hasMachineData(study.machine) ? 'Replace' : 'Use press',
+        danger: readoutChanges,
       })
       if (!ok) return false
     }

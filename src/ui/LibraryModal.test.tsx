@@ -133,3 +133,22 @@ it('auto-seeds 26 IM_DFM default materials once, keeps deletions on reload, and 
   expect(modal2.getByText('ABS')).toBeTruthy()
   expect(modal2.queryByText(/My Supplier/)).toBeNull()
 })
+
+it('warns when a library press would change how the study pressures are read', async () => {
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Explore the demo study' }))
+  fireEvent.change(screen.getByLabelText('Workflow step'), { target: { value: 'study' } })
+  fireEvent.click((await screen.findAllByRole('button', { name: /^Library/ }))[0])
+  const modal = within(screen.getByRole('dialog', { name: /Press & material library/i }))
+
+  const hydraulic = createSavedMachine({ name: 'Press 9', pressureDisplay: 'hydraulic', intensificationRatio: 10 })
+  const packFile = new File([serializeLibraryPack([hydraulic], [])], 'library.json', { type: 'application/json' })
+  fireEvent.change(modal.getByLabelText('Import JSON…', { selector: 'input[type="file"]' }), { target: { files: [packFile] } })
+  await waitFor(() => expect(modal.getByText('Press 9')).toBeTruthy())
+
+  fireEvent.click(modal.getByRole('button', { name: 'Use' }))
+  const warning = within(await screen.findByRole('dialog', { name: 'Press pressure setup differs' }))
+  expect(warning.getByText(/were read as plastic pressure\. "Press 9" shows hydraulic pressure at 10:1/)).toBeTruthy()
+  fireEvent.click(warning.getByRole('button', { name: 'Cancel' }))
+  expect((screen.getByLabelText('Press name') as HTMLInputElement).value).toBe('Press 7 (200 ton)')
+})

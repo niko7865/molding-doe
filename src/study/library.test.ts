@@ -9,10 +9,13 @@ import {
   createSavedMaterial,
   hasMachineData,
   hasMaterialData,
+  hasRecordedData,
   machineSubtitle,
   materialSubtitle,
   mergeLibraryPack,
   parseLibraryPack,
+  pressureReadoutText,
+  pressureSetupChanged,
   savedMaterialSchema,
   serializeLibraryPack,
 } from './library'
@@ -22,6 +25,7 @@ import {
   MemoryLibraryStore,
   type LibraryStore,
 } from './storage'
+import { createStudy, type Study } from './schema'
 import { makeTestStudy } from './testStudy'
 
 const stores: [string, () => LibraryStore][] = [
@@ -208,5 +212,39 @@ describe('library pack serialization and merging', () => {
 
     expect(machineSubtitle(p, 'metric')).toContain('Hydraulic 10:1')
     expect(materialSubtitle(mat, 'metric')).toContain('INEOS')
+  })
+})
+
+describe('default material display', () => {
+  it('shows the °F values the defaults were written in, without rounding drift', () => {
+    const abs = defaultSavedMaterials().find((m) => m.id === 'im-dfm-abs')!
+    expect(materialSubtitle(abs.material, 'metric')).toBe('Melt 425–485 °F · Mold 120–175 °F · Dry 180 °F · 10 min res.')
+  })
+})
+
+describe('press pressure setup changes', () => {
+  const plastic = { name: 'A', pressureDisplay: 'plastic' as const }
+  const hyd10 = { name: 'B', pressureDisplay: 'hydraulic' as const, intensificationRatio: 10 }
+  const hyd12 = { name: 'C', pressureDisplay: 'hydraulic' as const, intensificationRatio: 12 }
+
+  it('flags a different readout or ratio, and treats no press as plastic', () => {
+    expect(pressureSetupChanged(plastic, { name: 'D' })).toBe(false)
+    expect(pressureSetupChanged(null, plastic)).toBe(false)
+    expect(pressureSetupChanged(null, hyd10)).toBe(true)
+    expect(pressureSetupChanged(plastic, hyd10)).toBe(true)
+    expect(pressureSetupChanged(hyd10, hyd12)).toBe(true)
+    expect(pressureSetupChanged(hyd10, { ...hyd10, name: 'E' })).toBe(false)
+  })
+
+  it('describes the readout', () => {
+    expect(pressureReadoutText(null)).toBe('plastic pressure')
+    expect(pressureReadoutText(hyd10)).toBe('hydraulic pressure at 10:1')
+    expect(pressureReadoutText({ name: 'F', pressureDisplay: 'hydraulic' })).toBe('hydraulic pressure with no intensification ratio')
+  })
+
+  it('only counts studies that hold entered data', () => {
+    const study = createStudy('S')
+    expect(hasRecordedData(study)).toBe(false)
+    expect(hasRecordedData({ ...study, guide: { viscosity: { rows: [] } } as Study['guide'] })).toBe(true)
   })
 })

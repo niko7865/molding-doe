@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { machineProfileSchema, materialSchema, newId, type MachineProfile, type Material, type Study } from './schema'
+import { machineProfileSchema, materialSchema, newId, plasticPressureFactor, type MachineProfile, type Material, type Study } from './schema'
 import { toDisplay, unitLabel } from './units'
 
 export const LIBRARY_VERSION = 1
@@ -81,6 +81,31 @@ export function hasMaterialData(material: Material | null | undefined): boolean 
     material.maxRegrind !== undefined ||
     material.maxSurfaceSpeed !== undefined
   )
+}
+
+/** How a press's pressure readout is described in warnings. */
+export function pressureReadoutText(machine: MachineProfile | null | undefined): string {
+  if (!machine || machine.pressureDisplay !== 'hydraulic') return 'plastic pressure'
+  return machine.intensificationRatio !== undefined
+    ? `hydraulic pressure at ${machine.intensificationRatio}:1`
+    : 'hydraulic pressure with no intensification ratio'
+}
+
+/**
+ * True when switching presses changes how pressures already entered in a study are read:
+ * a different readout or a different intensification ratio. A study with no press reads as plastic.
+ */
+export function pressureSetupChanged(prev: MachineProfile | null | undefined, next: MachineProfile | null | undefined): boolean {
+  return (
+    (prev?.pressureDisplay ?? 'plastic') !== (next?.pressureDisplay ?? 'plastic') ||
+    plasticPressureFactor(prev) !== plasticPressureFactor(next)
+  )
+}
+
+/** True when the study holds entered data whose pressures depend on the press setup. */
+export function hasRecordedData(study: Study): boolean {
+  const guide = study.guide ? Object.values(study.guide).some((v) => v !== undefined) : false
+  return guide || study.runs.length > 0 || study.factors.length > 0 || study.qualification !== undefined
 }
 
 export function serializeLibraryPack(machines: SavedMachine[], materials: SavedMaterial[], now = new Date()): string {
