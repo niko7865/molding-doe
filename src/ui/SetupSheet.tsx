@@ -222,7 +222,7 @@ export function SetupSheet({ study }: { study: Study }) {
           </div>
           <div className="ss-footer-right">
             <span>Read-only process target sheet</span>
-            <strong>Page 1 of {totalPages}</strong>
+            <strong className="no-print">Page 1 of {totalPages}</strong>
           </div>
         </footer>
       </article>
@@ -243,8 +243,11 @@ export function SetupSheet({ study }: { study: Study }) {
           {sheet.waterDiagram && (
             <div className="ss-diagram-box">
               <img src={sheet.waterDiagram} alt="Water-line routing diagram" />
-              {sheet.tempMapTarget && <p className="ss-diagram-caption">Mold surface temp target: <strong>{sheet.tempMapTarget}</strong></p>}
             </div>
+          )}
+
+          {sheet.tempMapTarget && (
+            <p className="ss-diagram-caption">Mold surface temp target: <strong>{sheet.tempMapTarget}</strong></p>
           )}
 
           {sheet.waterLines.length > 0 && (
@@ -278,7 +281,7 @@ export function SetupSheet({ study }: { study: Study }) {
 
           <footer className="ss-footer ss-footer-p2">
             <span>{sheet.title}</span>
-            <strong>Page 2 of 2</strong>
+            <strong className="no-print">Page 2 of 2</strong>
           </footer>
         </article>
       )}

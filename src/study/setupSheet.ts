@@ -1,4 +1,4 @@
-import { maxPressure, pressRatio } from '../guide/info'
+import { GUIDE_STUDIES, maxPressure, pressRatio } from '../guide/info'
 import {
   cavityBalance,
   coolingTime,
@@ -11,9 +11,9 @@ import {
 } from '../guide/studies'
 import { decode, goalsInUse } from './analysis'
 import { designIsStale } from './design'
-import { evaluateTempMap, flowToDisplay, flowUnit } from './qualification'
-import { doeEnabled, type Study, type WaterLine } from './schema'
-import { GUIDE_ORDER, type SettingKey } from './settings'
+import { confirmationStatus, evaluateTempMap, flowToDisplay, flowUnit, qualificationFlow } from './qualification'
+import { doeEnabled, plasticPressureFactor, type Study, type WaterLine } from './schema'
+import { GUIDE_ORDER, variedSettings, type SettingKey } from './settings'
 import { computeProcessTolerances, type FactorTolerance, type ProcessTolerancesResult } from './tolerances'
 import { deltaToDisplay, toDisplay, unitLabel, type Quantity } from './units'
 
@@ -53,7 +53,7 @@ export interface SetupSheetData {
   cycleTime?: string
   partUnitsLabel: string
   pressReadoutLabel: string
-  pressureBasis: 'plastic' | 'hydraulic'
+  pressureBasis: 'plastic' | 'hydraulic' | 'unknown'
   intensificationRatio?: number
   pressName: string
   updatedDate: string
@@ -107,22 +107,30 @@ const GROUP_TITLE: Record<SetupGroupKey, string> = {
 
 const GROUP_ORDER: SetupGroupKey[] = ['temps', 'fill', 'hold', 'recovery', 'other']
 
-function fmtVal(value: number, quantity: Quantity, study: Study, withUnit = true): string {
+const STUDY_NAME = new Map(GUIDE_STUDIES.map((s) => [s.key, s.title]))
+
+function baseDecimals(quantity: Quantity): number {
+  if (quantity === 'length' || quantity === 'mass') return 2
+  if (quantity === 'area' || quantity === 'volume') return 1
+  return 2
+}
+
+function fmtVal(value: number, quantity: Quantity, study: Study, withUnit = true, decimals?: number): string {
   const display = toDisplay(value, quantity, study.units)
   const rounded =
-    quantity === 'temperature'
-      ? Math.abs(display - Math.round(display)) < 0.05 ? String(Math.round(display)) : display.toFixed(1)
-      : quantity === 'pressure'
-        ? study.units === 'imperial' || unitLabel(quantity, study.units) === 'psi'
-          ? Math.round(display).toLocaleString('en-US')
-          : Number(display.toPrecision(4)).toString()
-        : quantity === 'time'
-          ? display < 10 && Math.abs(display - Math.round(display)) >= 0.05
-            ? display.toFixed(1)
-            : Number(display.toPrecision(3)).toString()
-          : quantity === 'length'
-            ? display.toFixed(2)
-            : quantity === 'mass'
+    decimals !== undefined
+      ? display.toFixed(decimals)
+      : quantity === 'temperature'
+        ? Math.abs(display - Math.round(display)) < 0.05 ? String(Math.round(display)) : display.toFixed(1)
+        : quantity === 'pressure'
+          ? unitLabel(quantity, study.units) === 'psi'
+            ? Math.round(display).toLocaleString('en-US')
+            : Number(display.toPrecision(4)).toString()
+          : quantity === 'time'
+            ? display < 10 && Math.abs(display - Math.round(display)) >= 0.05
+              ? display.toFixed(1)
+              : Number(display.toPrecision(3)).toString()
+            : quantity === 'length' || quantity === 'mass'
               ? display.toFixed(2)
               : Number(display.toPrecision(4)).toString()
   if (!withUnit) return rounded
@@ -130,8 +138,28 @@ function fmtVal(value: number, quantity: Quantity, study: Study, withUnit = true
   return u ? `${rounded} ${u}` : rounded
 }
 
-function fmtRange(low: number, high: number, quantity: Quantity, study: Study): string {
-  return `${fmtVal(low, quantity, study, false)}–${fmtVal(high, quantity, study)}`
+function fmtRange(low: number, high: number, quantity: Quantity, study: Study, decimals?: number): string {
+  return `${fmtVal(low, quantity, study, false, decimals)}–${fmtVal(high, quantity, study, true, decimals)}`
+}
+
+/** Pick enough decimal places (up to 6) so distinct numeric values stay distinct after rounding. */
+function distinctDecimals(values: (number | undefined)[], quantity: Quantity, study: Study): number | undefined {
+  if (quantity !== 'length' && quantity !== 'mass' && quantity !== 'area' && quantity !== 'volume') return undefined
+  const defined = values.filter((v): v is number => v !== undefined && Number.isFinite(v))
+  const uniqueDisplay = new Set(defined.map((v) => Number(toDisplay(v, quantity, study.units).toPrecision(10))))
+  if (uniqueDisplay.size <= 1) return baseDecimals(quantity)
+  for (let d = baseDecimals(quantity); d <= 6; d++) {
+    const formatted = new Set(defined.map((v) => toDisplay(v, quantity, study.units).toFixed(d)))
+    if (formatted.size === uniqueDisplay.size) return d
+  }
+  return 6
+}
+
+function fmtMoisture(pct: number): string {
+  if (pct > 0 && pct < 0.01) return `${Number(pct.toPrecision(3))}%`
+  const fixed = pct.toFixed(2)
+  const extra = Number(pct.toPrecision(3)).toString()
+  return Math.abs(Number(fixed) - pct) > 1e-4 ? `${extra}%` : `${fixed}%`
 }
 
 function numClose(a: number, b: number, quantity: Quantity): boolean {
@@ -157,35 +185,35 @@ function interpolateFillTime(points: { speed: number; fillTime: number; pressure
   return null
 }
 
-function latestSettingMap(study: Study): Record<string, number> {
-  const out: Record<string, number> = {}
+/** Collect the latest non-skipped, non-varied value and source study for each standard setting. */
+function latestSettings(study: Study): { values: Record<string, number>; sources: Record<string, string> } {
+  const values: Record<string, number> = {}
+  const sources: Record<string, string> = {}
   for (const k of GUIDE_ORDER) {
     const g = study.guide?.[k]
     if (!g || g.skipped || !g.settings) continue
-    Object.assign(out, g.settings)
+    const varied = new Set<string>(variedSettings(study, k))
+    const label = STUDY_NAME.get(k) ?? k
+    for (const [setting, val] of Object.entries(g.settings)) {
+      if (val === undefined || varied.has(setting)) continue
+      values[setting] = val
+      sources[setting] = label
+    }
   }
-  return out
+  return { values, sources }
 }
 
 function latestCustomSettings(study: Study): { key: string; name: string; quantity: Quantity; value: number; source: string }[] {
   const byKey = new Map<string, { key: string; name: string; quantity: Quantity; value: number; source: string }>()
-  const names: Record<string, string> = {
-    viscosity: 'Viscosity curve',
-    balance: 'Cavity balance',
-    pressureDrop: 'Pressure drop',
-    window: 'Process window',
-    gateSeal: 'Gate seal',
-    cooling: 'Cooling study',
-    screwRecovery: 'Screw recovery',
-  }
   for (const k of GUIDE_ORDER) {
     const g = study.guide?.[k]
     if (!g || g.skipped || !g.customSettings?.length) continue
+    const labelSource = STUDY_NAME.get(k) ?? k
     for (const c of g.customSettings) {
       if (c.value === undefined) continue
       const label = c.name.trim() || 'Custom setting'
       const key = `${c.quantity}:${label.toLowerCase()}`
-      byKey.set(key, { key, name: label, quantity: c.quantity, value: c.value, source: names[k] ?? k })
+      byKey.set(key, { key, name: label, quantity: c.quantity, value: c.value, source: labelSource })
     }
   }
   return [...byKey.values()]
@@ -219,25 +247,60 @@ function presetGroup(preset: string | undefined, quantity: Quantity): SetupGroup
 export function buildSetupSheet(study: Study): SetupSheetData {
   const ratio = pressRatio(study)
   const maximum = maxPressure(study)
-  const pressureBasis = study.machine?.pressureDisplay === 'hydraulic' ? 'hydraulic' : 'plastic'
-  const pTag = pressureBasis === 'hydraulic' ? 'hydraulic' : 'plastic'
+  const hasMachine = study.machine !== null
+  const pressureBasis: SetupSheetData['pressureBasis'] = !hasMachine
+    ? 'unknown'
+    : study.machine!.pressureDisplay === 'hydraulic'
+      ? 'hydraulic'
+      : 'plastic'
+  const missingRatio = pressureBasis === 'hydraulic' && plasticPressureFactor(study.machine) === null
+  const pTag = pressureBasis === 'unknown' ? 'basis unspecified' : pressureBasis
   const g = study.guide
-  const sheetSettings = latestSettingMap(study)
+  const { values: sheetSettings, sources: settingSources } = latestSettings(study)
   const customSettings = latestCustomSettings(study)
+
   const doeOn = doeEnabled(study)
   const stale = doeOn && designIsStale(study)
-  const activeRuns = doeOn ? study.runs.filter((r) => !r.archived && r.status === 'done') : []
+  const flow = qualificationFlow(study)
+  const doeStep = flow.find((s) => s.id === 'doe')!
+  const conf = doeOn ? confirmationStatus(study) : null
+  const activeRuns = doeOn ? study.runs.filter((r) => !r.archived) : []
+  const doneRuns = activeRuns.filter((r) => r.status === 'done')
+  const pendingRuns = activeRuns.filter((r) => r.status === 'pending').length
+  const doeConfirmed = !doeOn || doeStep.status === 'done'
+  const doeProvisional = doeOn && !stale && !doeConfirmed
+
   const validOptimum =
-    doeOn && !stale && activeRuns.length > 0 && study.design && study.analysis?.optimum && study.analysis.optimum.length === study.design.factorIds.length
+    doeOn && !stale && doneRuns.length > 0 && study.design && study.analysis?.optimum && study.analysis.optimum.length === study.design.factorIds.length
       ? decode(study, study.analysis.optimum)
       : null
 
+  // Compute tolerances explicitly at the printed optimum so limits can never come from a different center.
+  let rawTolerances: ProcessTolerancesResult | null = null
   let tolerances: ProcessTolerancesResult | null = null
-  if (doeOn && !stale && study.design && activeRuns.length > 0) {
+  let toleranceUnavailableReason: string | null = null
+  if (validOptimum && study.analysis?.optimum) {
     try {
-      const res = computeProcessTolerances(study)
-      if (res.specResponses.length > 0) tolerances = res
+      const res = computeProcessTolerances(study, { setpoint: study.analysis.optimum })
+      if (res.specResponses.length > 0) {
+        rawTolerances = res
+        const targetOutside = res.factors.some((ft) => {
+          const sp = validOptimum[ft.factor.id]
+          if (sp === undefined) return true
+          return sp < ft.low - 1e-9 || sp > ft.high + 1e-9 || sp < ft.alarmLow - 1e-9 || sp > ft.alarmHigh + 1e-9
+        })
+        if (!res.setpointOk) {
+          toleranceUnavailableReason = `DOE tolerance limits unavailable: ${res.failingAtSetpoint.join(', ')} outside spec at this setpoint.`
+        } else if (res.constraintWarnings.length > 0) {
+          toleranceUnavailableReason = `DOE tolerance limits unavailable: ${res.constraintWarnings[0]}`
+        } else if (targetOutside) {
+          toleranceUnavailableReason = 'DOE tolerance limits unavailable: printed target falls outside calculated bounds.'
+        } else {
+          tolerances = res
+        }
+      }
     } catch {
+      rawTolerances = null
       tolerances = null
     }
   }
@@ -288,6 +351,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
     const minStudy = tol?.limitingLow && !['Part ', 'Boss ', 'Dimension'].some((p) => tol.limitingLow!.startsWith(p)) && /study|step|curve|window/i.test(tol.limitingLow)
       ? `min: ${tol.limitingLow.replace(/ study$/i, '').toLowerCase()}`
       : undefined
+    const baseSource = tol?.limitingLow && /gate seal/i.test(tol.limitingLow) ? 'DOE + Gate seal' : 'DOE'
     rows.push({
       id,
       group,
@@ -297,7 +361,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
       limit: tol ? fmtRange(tol.low, tol.high, f.factor.quantity, study) : '—',
       limitNote: minStudy,
       alarm: tol ? fmtRange(tol.alarmLow, tol.alarmHigh, f.factor.quantity, study) : '—',
-      source: tol?.limitingLow && /gate seal/i.test(tol.limitingLow) ? 'DOE + Gate seal' : 'DOE',
+      source: doeProvisional ? `${baseSource} (provisional)` : baseSource,
       sourceKind: 'doe',
       shifted,
       note: studyNote,
@@ -316,7 +380,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
       target: fmtVal(val, q, study),
       limit: '—',
       alarm: '—',
-      source: 'Study setting',
+      source: settingSources[key] ?? 'Study setting',
       sourceKind: 'setting',
     })
   }
@@ -341,7 +405,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
       target: fmtVal(sheetSettings.melt, 'temperature', study),
       limit: winTemp ? fmtRange(winTemp[0], winTemp[1], 'temperature', study) : '—',
       alarm: '—',
-      source: winTemp ? 'Process window' : 'Study setting',
+      source: winTemp ? 'Process window' : settingSources.melt ?? 'Study setting',
       sourceKind: winTemp ? 'study' : 'setting',
     })
   } else if (g?.window && !g.window.skipped && g.window.temperature === 'melt' && pw?.temp) {
@@ -400,7 +464,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
         target: fmtVal(mm, 'temperature', study),
         limit: winMold ? fmtRange(winMold[0], winMold[1], 'temperature', study) : '—',
         alarm: '—',
-        source: winMold ? 'Process window' : 'Study setting',
+        source: winMold ? 'Process window' : settingSources.moldMoving ?? 'Study setting',
         sourceKind: winMold ? 'study' : 'setting',
       })
     } else {
@@ -444,7 +508,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
       target: fmtVal(sheetSettings.injectionLimit, 'pressure', study),
       limit: pd?.usage !== null && pd?.usage !== undefined ? `${Math.round(pd.usage * 100)}% used at transfer` : '—',
       alarm: '—',
-      source: pd ? 'Pressure drop' : 'Study setting',
+      source: pd ? 'Pressure drop' : settingSources.injectionLimit ?? 'Study setting',
       sourceKind: pd ? 'study' : 'setting',
     })
   }
@@ -468,7 +532,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
       target,
       limit: pw?.hold ? fmtRange(pw.hold[0], pw.hold[1], 'pressure', study) : '—',
       alarm: '—',
-      source: pw?.hold ? 'Process window' : 'Study setting',
+      source: pw?.hold ? 'Process window' : settingSources.hold ?? 'Study setting',
       sourceKind: pw?.hold ? 'study' : 'setting',
     })
   }
@@ -570,8 +634,21 @@ export function buildSetupSheet(study: Study): SetupSheetData {
     settingRow('back', 'recovery', 'Back pressure', `(${pTag})`)
   }
 
-  const rpm = g?.screwRecovery && !g.screwRecovery.skipped ? g.screwRecovery.rpm : undefined
-  if (rpm !== undefined) {
+  const rpmRaw = g?.screwRecovery && !g.screwRecovery.skipped ? g.screwRecovery.rpm : undefined
+  const rpm = typeof rpmRaw === 'number' && Number.isFinite(rpmRaw) ? rpmRaw : undefined
+  const rpmDoe = factorForPreset('screw_rpm')
+  if (rpmDoe) {
+    const shifted = rpm !== undefined && Math.abs(rpmDoe.setpoint - rpm) > 0.5
+    pushDoeRow(
+      'screw-rpm',
+      'recovery',
+      'Screw speed',
+      undefined,
+      rpmDoe,
+      rpm !== undefined && shifted ? `Screw recovery: ${rpm} rpm` : undefined,
+      shifted,
+    )
+  } else if (rpm !== undefined) {
     rows.push({
       id: 'screw-rpm',
       group: 'recovery',
@@ -619,13 +696,24 @@ export function buildSetupSheet(study: Study): SetupSheetData {
 
   // ---- Non-redundant notes ----
   const notes: string[] = []
+  if (missingRatio) {
+    notes.push('Hydraulic intensification ratio is missing on the reference press — pressure values cannot be converted safely.')
+  }
   if (moldDoe) {
-    const waterSupply = (study.qualification?.waterLines ?? []).find((w) => w.supplyTemp !== undefined)?.supplyTemp
-    const refTemp = waterSupply ?? tempMap.setpoint
-    if (refTemp !== null && Math.abs(moldDoe.setpoint - refTemp) > 5) {
-      notes.push(
-        `Check mold temp target mismatch: DOE optimum is ${fmtVal(moldDoe.setpoint, 'temperature', study)}, while water-line supply / temp map were recorded at ${fmtVal(refTemp, 'temperature', study)}.`,
-      )
+    const mismatchedCircuits = (study.qualification?.waterLines ?? []).filter(
+      (w) => w.supplyTemp !== undefined && Math.abs(moldDoe.setpoint - w.supplyTemp) > 5,
+    )
+    const mapDiffers = tempMap.setpoint !== null && Math.abs(moldDoe.setpoint - tempMap.setpoint) > 5
+    if (mismatchedCircuits.length > 0 || mapDiffers) {
+      const parts: string[] = []
+      if (mismatchedCircuits.length > 0) {
+        const list = mismatchedCircuits.map((w) => `${w.circuit || w.half} (${fmtVal(w.supplyTemp!, 'temperature', study)})`).join(', ')
+        parts.push(`water ${mismatchedCircuits.length === 1 ? 'line' : 'lines'} ${list}`)
+      }
+      if (mapDiffers) {
+        parts.push(`temp map target (${fmtVal(tempMap.setpoint!, 'temperature', study)})`)
+      }
+      notes.push(`Check mold temp target mismatch: DOE optimum is ${fmtVal(moldDoe.setpoint, 'temperature', study)}, while ${parts.join(' and ')} differ.`)
     }
   }
   if (gs?.sealTime != null && gs.suggested != null) {
@@ -641,7 +729,15 @@ export function buildSetupSheet(study: Study): SetupSheetData {
   if (pd?.verdict === 'limited' || pd?.verdict === 'tight') {
     notes.push(`Pressure margin is ${pd.verdict} (${Math.round((pd.usage ?? 0) * 100)}% of reference press maximum).`)
   }
-  for (const w of tolerances?.constraintWarnings ?? []) notes.push(w)
+  if (toleranceUnavailableReason) {
+    notes.push(toleranceUnavailableReason)
+  }
+  if (doeProvisional) {
+    const reasons: string[] = []
+    if (pendingRuns > 0) reasons.push(`${pendingRuns} active DOE ${pendingRuns === 1 ? 'run' : 'runs'} pending`)
+    if (conf && !conf.ok) reasons.push(conf.detail)
+    if (reasons.length) notes.push(`DOE targets are provisional: ${reasons.join(' · ')}`)
+  }
   if (stale) notes.push('DOE design changed since runs were generated — DOE targets withheld until updated.')
 
   // ---- Part acceptance targets ----
@@ -649,15 +745,19 @@ export function buildSetupSheet(study: Study): SetupSheetData {
   const goalMap = new Map(goalsInUse(study).map((entry) => [entry.series.responseId, entry.goal.goal]))
   for (const r of study.responses) {
     if (r.kind === 'continuous' && (r.specLow !== undefined || r.specHigh !== undefined || r.target !== undefined)) {
+      const dec = distinctDecimals([r.specLow, r.target, r.specHigh], r.quantity, study)
+      const spec =
+        r.specLow !== undefined && r.specHigh !== undefined
+          ? fmtRange(r.specLow, r.specHigh, r.quantity, study, dec)
+          : r.specLow !== undefined
+            ? `≥ ${fmtVal(r.specLow, r.quantity, study, true, dec)}`
+            : r.specHigh !== undefined
+              ? `≤ ${fmtVal(r.specHigh, r.quantity, study, true, dec)}`
+              : '—'
       specs.push({
         label: r.name,
-        target: r.target !== undefined ? fmtVal(r.target, r.quantity, study) : '—',
-        spec:
-          r.specLow !== undefined && r.specHigh !== undefined
-            ? fmtRange(r.specLow, r.specHigh, r.quantity, study)
-            : r.specLow !== undefined
-              ? `≥ ${fmtVal(r.specLow, r.quantity, study)}`
-              : `≤ ${fmtVal(r.specHigh!, r.quantity, study)}`,
+        target: r.target !== undefined ? fmtVal(r.target, r.quantity, study, true, dec) : '—',
+        spec,
       })
     } else if (r.kind === 'rating') {
       const goal = goalMap.get(r.id)
@@ -711,9 +811,23 @@ export function buildSetupSheet(study: Study): SetupSheetData {
   const openItems = checklist.filter((i) => !i.done).length
   const signed = Boolean(signOff?.approvedBy?.trim() && signOff?.date?.trim())
   const draftReasons: string[] = []
+  if (rows.length === 0) draftReasons.push('No process recorded')
   if (!signed) draftReasons.push('Unsigned')
   if (openItems > 0) draftReasons.push(`${openItems} checklist ${openItems === 1 ? 'item' : 'items'} open`)
   if (stale) draftReasons.push('Design changed')
+  else if (doeOn && doeStep.status !== 'done') {
+    if (pendingRuns > 0) draftReasons.push('DOE runs pending')
+    if (conf && !conf.ok) {
+      draftReasons.push(
+        conf.detail.includes('Outside expected range')
+          ? 'Confirmation outside range'
+          : conf.detail.includes('recorded')
+            ? 'Confirmation incomplete'
+            : 'Confirmation pending',
+      )
+    }
+  }
+  if (rawTolerances && !tolerances) draftReasons.push('Tolerance limits failing')
   const status: SetupSheetData['status'] = draftReasons.length === 0 ? 'released' : 'draft'
 
   // ---- Material summary ----
@@ -732,7 +846,7 @@ export function buildSetupSheet(study: Study): SetupSheetData {
             : mat.dryTime?.low !== undefined
               ? `≥ ${mat.dryTime.low} h`
               : undefined,
-        maxMoisture: mat.maxMoisture !== undefined ? `${mat.maxMoisture.toFixed(2)}%` : undefined,
+        maxMoisture: mat.maxMoisture !== undefined ? fmtMoisture(mat.maxMoisture) : undefined,
         maxResidence: mat.maxResidence !== undefined ? `${mat.maxResidence} min` : undefined,
         meltRange: mat.melt?.low !== undefined && mat.melt?.high !== undefined ? fmtRange(mat.melt.low, mat.melt.high, 'temperature', study) : undefined,
         moldRange: mat.mold?.low !== undefined && mat.mold?.high !== undefined ? fmtRange(mat.mold.low, mat.mold.high, 'temperature', study) : undefined,
@@ -763,17 +877,26 @@ export function buildSetupSheet(study: Study): SetupSheetData {
     ? `${basisLabel} · Alarms at ${Math.round(tolerances.alarmFraction * 100)}% of tolerance band`
     : undefined
 
+  const pressReadoutLabel =
+    pressureBasis === 'unknown'
+      ? 'psi / °F (basis unspecified)'
+      : pressureBasis === 'hydraulic'
+        ? study.machine?.intensificationRatio
+          ? `psi / °F (hydraulic, ${study.machine.intensificationRatio}:1)`
+          : 'psi / °F (hydraulic, ratio missing)'
+        : 'psi / °F (plastic)'
+
   return {
     title: study.name.trim() || 'Untitled study',
     cavitiesLabel: study.cavities === 1 ? '1 cavity' : `${study.cavities} cavities`,
     shotVolume: study.shotVolume !== undefined ? fmtVal(study.shotVolume, 'volume', study) : undefined,
     cycleTime: study.cycleTime !== undefined ? fmtVal(study.cycleTime, 'time', study) : undefined,
     partUnitsLabel: study.units === 'metric' ? 'Metric (g, mm)' : 'Imperial (oz, in)',
-    pressReadoutLabel: `psi / °F (${pressureBasis})`,
+    pressReadoutLabel,
     pressureBasis,
     intensificationRatio: study.machine?.intensificationRatio,
     pressName: study.machine?.name.trim() || 'Unspecified',
-    updatedDate: (signOff?.date?.trim() || study.updatedAt.slice(0, 10)),
+    updatedDate: study.updatedAt.slice(0, 10),
     status,
     draftReasons,
     material,

@@ -441,9 +441,13 @@
 
 @media print {
   @page setup {
-    margin: 10mm;
+    margin: 8mm 10mm 11mm;
     @bottom-left { content: none; }
-    @bottom-right { content: none; }
+    @bottom-right {
+      content: 'Page ' counter(page) ' of ' counter(pages);
+      color: #334155;
+      font: 600 8pt system-ui, sans-serif;
+    }
   }
   .setup-sheet-wrap {
     page: setup;
@@ -457,8 +461,105 @@
     min-height: 0;
     width: 100%;
     padding: 0;
+    gap: 6pt;
+    line-height: 1.22;
+  }
+  .ss-header {
+    padding-bottom: 4pt;
+  }
+  .ss-kicker {
+    font-size: 7.5pt;
+  }
+  .ss-page h1 {
+    font-size: 15pt;
+  }
+  .ss-h1-p2 {
+    font-size: 13.5pt;
+  }
+  .ss-meta {
+    font-size: 8.5pt;
+    margin-top: 2pt;
+  }
+  .ss-submeta {
+    font-size: 8pt;
+    margin-top: 1pt;
+  }
+  .ss-badge {
+    font-size: 8pt;
+    padding: 1.5pt 6pt;
+  }
+  .ss-draft-reasons {
+    font-size: 7.5pt;
+  }
+  .ss-material {
+    padding: 4pt 7pt;
+    font-size: 8pt;
     break-inside: avoid;
-    page-break-inside: avoid;
+  }
+  .ss-mat-grid {
+    margin-top: 3pt;
+    padding-top: 3pt;
+  }
+  .ss-mat-note {
+    font-size: 7.5pt;
+    margin-top: 2pt;
+  }
+  .ss-section-head h2,
+  .ss-mini-head {
+    font-size: 8.5pt;
+  }
+  .ss-tol-note,
+  .ss-footnote,
+  .ss-muted-sm {
+    font-size: 7.5pt;
+  }
+  .ss-table {
+    font-size: 8pt;
+    line-height: 1.18;
+  }
+  .ss-table thead {
+    display: table-header-group;
+  }
+  .ss-table tr {
+    break-inside: avoid;
+  }
+  .ss-table th {
+    font-size: 7pt;
+    padding: 2.5pt 4pt;
+  }
+  .ss-table td {
+    padding: 2.2pt 4pt;
+  }
+  .ss-group-row td {
+    font-size: 7pt;
+    padding: 1.5pt 4pt;
+  }
+  .ss-target {
+    font-size: 8.5pt;
+  }
+  .ss-sublabel,
+  .ss-limit-note,
+  .ss-row-note {
+    font-size: 7pt;
+  }
+  .ss-source {
+    font-size: 7pt;
+    padding: 0.5pt 3.5pt;
+  }
+  .ss-notes {
+    padding: 4pt 7pt;
+    font-size: 7.8pt;
+    break-inside: avoid;
+  }
+  .ss-bottom-grid {
+    gap: 9pt;
+    break-inside: avoid;
+  }
+  .ss-footer {
+    margin-top: 4pt;
+    padding-top: 4pt;
+    font-size: 8pt;
+    break-inside: avoid;
   }
   .ss-page-2 {
     break-before: page;

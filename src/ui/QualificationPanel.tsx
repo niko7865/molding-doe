@@ -392,16 +392,11 @@ export function QualificationPanel({ ws, study, go, openSetupSheet }: { ws: Work
       <section className="card sheet">
         <div className="row spread">
           <h2>One-page process sheet</h2>
-          <div className="row no-print">
-            {openSetupSheet && (
-              <button type="button" className="btn primary" onClick={openSetupSheet}>
-                Open setup sheet →
-              </button>
-            )}
-            <button type="button" className="btn" onClick={() => window.print()}>
-              Print process sheet
+          {openSetupSheet && (
+            <button type="button" className="btn primary no-print" onClick={openSetupSheet}>
+              Open setup sheet →
             </button>
-          </div>
+          )}
         </div>
         <ProcessSheetView study={study} />
       </section>
