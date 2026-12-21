@@ -57,8 +57,9 @@ export function conflictLabel(c: Conflict, study: Study): string {
   }
   const run = `Run ${c.runOrder}`
   if (c.field === 'result') {
-    const response = study.responses.find((r) => r.id === c.responseId)?.name ?? c.responseId
-    const cavity = study.cavities > 1 ? `, cavity ${c.cavity + 1}` : ''
+    const resp = study.responses.find((r) => r.id === c.responseId)
+    const response = resp?.name ?? c.responseId
+    const cavity = resp?.perCavity && study.cavities > 1 ? `, cavity ${c.cavity + 1}` : ''
     return `${run}, ${response}${cavity}`
   }
   if (c.field === 'shotValue') {
@@ -206,6 +207,12 @@ export function conflictValue(c: Conflict, side: 'mine' | 'theirs', study: Study
     const q = resp?.kind === 'continuous' ? resp.quantity : 'none'
     const unit = unitLabel(q, study.units)
     return `${Number(toDisplay(c[side], q, study.units).toPrecision(6))}${unit ? ' ' + unit : ''}`
+  }
+  if (c.field === 'status') {
+    const reason = side === 'mine'
+      ? study.runs.find((r) => r.id === c.runId)?.abortReason
+      : c.theirsAbortReason
+    return reason?.trim() ? `${c[side]} — ${reason.trim()}` : c[side]
   }
   const v = c[side]
   if ((c.field !== 'result' && c.field !== 'shotValue') || typeof v !== 'number') return String(v) || '(empty)'

@@ -90,3 +90,13 @@ it('distinguishes partial, out-of-range and confirmed responses using only plann
   expect(confirmationStatus(study).detail).toContain('Outside expected range')
   expect(confirmationStatus(study).ok).toBe(false)
 })
+
+it('shows Outside (incomplete) instead of masking a partial out-of-range confirmation verdict', () => {
+  const study = demoStudy()
+  const values = study.analysis!.confirmation!.values['dimension:mean']
+  values[0] = 1000
+  values[1] = null
+  render(<ReportPanel study={study} />)
+  const verdictCells = Array.from(document.querySelectorAll('#report-optimum ~ .table-wrap td'))
+  expect(verdictCells.some((td) => td.textContent === 'Outside (incomplete)')).toBe(true)
+})

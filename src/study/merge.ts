@@ -397,6 +397,17 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
       } else if (other.status !== 'pending') {
         conflicts.push({ runId: run.id, runOrder: run.order, field: 'status', mine: run.status, theirs: other.status, theirsAbortReason: other.abortReason })
       }
+    } else if (run.status === 'aborted' && other.status === 'aborted') {
+      const otherReason = (other.abortReason ?? '').trim()
+      const myReason = (run.abortReason ?? '').trim()
+      if (otherReason && otherReason !== myReason) {
+        if (!myReason) {
+          abortReason = other.abortReason
+          changed = true
+        } else {
+          conflicts.push({ runId: run.id, runOrder: run.order, field: 'status', mine: run.status, theirs: other.status, theirsAbortReason: other.abortReason })
+        }
+      }
     }
 
     let notes = run.notes
@@ -409,8 +420,8 @@ export function mergeStudies(mine: Study, theirs: Study): MergeResult {
       }
     }
 
+    if (!changed) return run
     const withShots = hasShots ? { shotValues } : {}
-    if (!changed) return { ...run, results, ...withShots }
     const updatedAt = other.updatedAt > run.updatedAt ? other.updatedAt : run.updatedAt
     return { ...run, results, ...withShots, status, abortReason, notes, updatedAt }
   })

@@ -588,7 +588,8 @@ export function RunPanel({ ws, study, go, initialRun, press }: { press: PressMod
     )
   }
   const firstPending = byOrder(study).find((r) => !r.archived && r.status === 'pending')
-  if (openRun && study.runs.some((r) => r.id === openRun)) {
+  const visibleRuns = press.active ? study.runs.filter((r) => !r.archived) : study.runs
+  if (openRun && visibleRuns.some((r) => r.id === openRun)) {
     return <RunMode press={press} study={study} ws={ws} runId={openRun} onSelect={setOpenRun} onClose={() => setOpenRun(null)} />
   }
   return (

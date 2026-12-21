@@ -79,7 +79,7 @@
   .report .report-runs .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .report .report-runs > p { break-after: avoid; }
   .report .table-wrap { overflow: visible; }
-  .report .report-runs table { table-layout: fixed; break-inside: avoid; margin-bottom: 10pt; }
+  .report .report-runs table { table-layout: fixed; margin-bottom: 10pt; }
   .report .report-runs :is(th, td) { font-size: 8pt; padding: 2pt 3pt; }
   .report-runs th:first-child { width: 8%; }
   .report .small, .report .legend, .report .status-tag { font-size: 8.5pt; }
@@ -95,7 +95,7 @@
   .report-series + .report-series { break-before: page; }
   .report-diagnostics {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10pt;
-    break-inside: avoid; align-items: start;
+    align-items: start;
   }
   .report-diagnostics > :is(.charts, .grid-2) { display: contents; }
   .report-diagnostics > :is(h3, p) { grid-column: 1 / -1; }

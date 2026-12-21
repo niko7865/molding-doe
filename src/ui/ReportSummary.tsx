@@ -19,7 +19,7 @@ export function ReportSummary({ study, data, confirmation, printed }: Props) {
   const charts = (['viscosity', 'window', 'gateSeal', 'cooling'] as const)
     .filter((key) => studies.some((s) => s.key === key && s.status === 'done')).slice(0, 2)
   const optimum = study.analysis?.optimum
-  const chosen = doe && !data.stale && optimum && study.design?.factorIds.length === optimum.length
+  const chosen = doe && !data.stale && finished > 0 && optimum && study.design?.factorIds.length === optimum.length
     ? decode(study, optimum) : null
   const flaggedRuns = new Set(notices.filter((n) => n.target === 'run').map((n) => n.runId))
   const checks = notices.filter((n) => n.target !== 'run').map((n) => {

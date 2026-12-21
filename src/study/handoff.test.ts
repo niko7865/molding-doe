@@ -117,4 +117,45 @@ describe('technician handoff', () => {
     file.runs[0].id = 'unknown'
     expect(() => previewMerge(master, file)).toThrow(/added/)
   })
+
+  it('allows master to upgrade an untouched response to shot values without blocking notes-only returns', () => {
+    const master = makeTestStudy()
+    master.runs[0].results.weight = [12, 13]
+    const file = issue(master)
+    master.runs[0] = setShotValues(master.runs[0], 'weight', [[12, 13], [14, 15]], 2)
+    file.runs[0].notes = 'Observed slight splay'
+    const review = previewMerge(master, file)
+    expect(review.conflicts).toEqual([])
+    expect(review.merged.runs[0].shotValues?.weight).toEqual([[12, 13], [14, 15]])
+    expect(review.merged.runs[0].notes).toBe('Observed slight splay')
+  })
+
+  it('merges or conflicts on abortReason updates for already-aborted runs', () => {
+    const master = makeTestStudy()
+    master.runs[0].status = 'aborted'
+    master.runs[0].abortReason = ''
+    const file = issue(master)
+    file.runs[0].abortReason = 'Short shot at low pressure'
+    const filled = previewMerge(master, file)
+    expect(filled.conflicts).toEqual([])
+    expect(filled.merged.runs[0].abortReason).toBe('Short shot at low pressure')
+
+    master.runs[0].abortReason = 'Heater fault'
+    const conflicted = previewMerge(master, file)
+    expect(conflicted.conflicts).toMatchObject([
+      { field: 'status', mine: 'aborted', theirs: 'aborted', theirsAbortReason: 'Short shot at low pressure' },
+    ])
+    expect(applyMerge(conflicted, ['theirs']).runs[0].abortReason).toBe('Short shot at low pressure')
+  })
+
+  it('keeps a legacy run unchanged when keeping master on every shotValue conflict', () => {
+    const master = makeTestStudy()
+    master.runs[0].results.weight = [12, 13]
+    const file = issue(master)
+    file.runs[0] = setShotValues(file.runs[0], 'weight', [[14, 15]], 2)
+    const review = previewMerge(master, file)
+    expect(review.filled).toBe(0)
+    expect(review.conflicts.map((c) => c.field)).toEqual(['shotValue', 'shotValue'])
+    expect(applyMerge(review, ['mine', 'mine'])).toEqual(master)
+  })
 })

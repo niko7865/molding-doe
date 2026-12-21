@@ -7,7 +7,7 @@ export function FilePicker({ label, onFile, primary }: { label: string; onFile: 
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
-      <button className={primary ? 'btn primary' : 'btn'} onClick={() => input.current?.click()}>
+      <button type="button" className={primary ? 'btn primary' : 'btn'} onClick={() => input.current?.click()}>
         {label}
       </button>
       <input

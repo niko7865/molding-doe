@@ -61,8 +61,10 @@ export class IndexedDbStudyStore implements StudyStore {
       open.onupgradeneeded = () => {
         const db = open.result
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' })
-        const history = db.createObjectStore(HISTORY, { autoIncrement: true })
-        history.createIndex('studyId', 'studyId')
+        if (!db.objectStoreNames.contains(HISTORY)) {
+          const history = db.createObjectStore(HISTORY, { autoIncrement: true })
+          history.createIndex('studyId', 'studyId')
+        }
       }
       let blocked = false
       open.onblocked = () => {

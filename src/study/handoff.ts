@@ -77,7 +77,8 @@ function changedRuns(master: Study, copy: Study, base: Handoff) {
         throw new MergeError(`Run ${run.order} has different responses or cavity counts. Check the design before merging.`)
       }
       const grid = run.shotValues?.[id]
-      if ((!grid && mine.shotValues?.[id]) || grid?.some((row) => row.length !== values.length)) {
+      const valuesChanged = !sameJson(values, original.results[id])
+      if ((!grid && mine.shotValues?.[id] && valuesChanged) || grid?.some((row) => row.length !== values.length)) {
         throw new MergeError(`Run ${run.order} has a different shot layout. Check the design before merging.`)
       }
       if (grid) {

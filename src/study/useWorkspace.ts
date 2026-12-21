@@ -65,7 +65,7 @@ export function useWorkspace() {
 
   const save = useCallback(async (s: Study, point?: Revision | 'import') => {
     await store.save(s, point)
-    setSaved(s)
+    if (current.current === s) setSaved(s)
     setSaveFailure((failure) => failure?.study.id === s.id ? null : failure)
     refreshRecent()
   }, [store, refreshRecent])

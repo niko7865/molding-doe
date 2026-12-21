@@ -3,7 +3,10 @@ import 'fake-indexeddb/auto'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IndexedDbStudyStore } from '../study/storage'
+import { makeTestStudy } from '../study/testStudy'
+import type { Workspace } from '../study/useWorkspace'
 import App from '../App'
+import { RunPanel } from './RunPanel'
 
 afterEach(() => {
   cleanup()
@@ -267,6 +270,14 @@ describe('App UI integration', () => {
     expect(screen.getByRole('heading', { name: 'Molding studies' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Optimum and confirmation' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Mold qualification' })).toBeTruthy()
+  }, 15000)
+
+  it('does not crash when all runs are archived while Press Mode is active', () => {
+    const study = makeTestStudy()
+    study.runs = study.runs.map((r) => ({ ...r, archived: true }))
+    const ws = { update: vi.fn(), saveFile: vi.fn() } as unknown as Workspace
+    render(<RunPanel ws={ws} study={study} go={vi.fn()} initialRun={study.runs[0].id} press={{ active: true, toggle: vi.fn() }} />)
+    expect(screen.getByRole('heading', { name: 'Run sheet' })).toBeTruthy()
   })
 
   it('shows inline confirmation and Go to Run link after replacing runs on Design', async () => {

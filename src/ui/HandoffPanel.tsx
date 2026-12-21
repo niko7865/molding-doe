@@ -135,6 +135,7 @@ export function HandoffPanel({ ws, study }: { ws: Workspace; study: Study }) {
   const [notice, setNotice] = useState('')
   if (study.handoff) return <PressCopy study={study} />
   const hasRuns = doeEnabled(study) && !designIsStale(study) && !!study.responses.length && study.runs.some((r) => !r.archived)
+  const effectiveStart: Assignment['start'] = !hasRuns && assignment.start === 'run' ? 'auto' : assignment.start
   const readFile = async (file: File) => {
     setBusy(true)
     setError('')
@@ -165,7 +166,7 @@ export function HandoffPanel({ ws, study }: { ws: Workspace; study: Study }) {
       {preparing && (
         <form className="handoff-body" onSubmit={(event) => {
           event.preventDefault()
-          downloadStudy(preparePressCopy(study, assignment), 'press')
+          downloadStudy(preparePressCopy(study, { ...assignment, start: effectiveStart }), 'press')
           setNotice('Press copy prepared. Transfer the file to the tablet and choose Open study file there.')
           setPreparing(false)
         }}>
@@ -177,7 +178,7 @@ export function HandoffPanel({ ws, study }: { ws: Workspace; study: Study }) {
             </label>
             <label className="field">
               <span>Start in press mode with</span>
-              <select value={assignment.start} onChange={(e) => setAssignment({ ...assignment, start: e.target.value as Assignment['start'] })}>
+              <select value={effectiveStart} onChange={(e) => setAssignment({ ...assignment, start: e.target.value as Assignment['start'] })}>
                 <option value="auto">Next unfinished task</option>
                 {GUIDE_STUDIES.map((g) => <option key={g.key} value={g.key}>{g.title}</option>)}
                 {hasRuns && <option value="run">DOE runs</option>}
@@ -189,7 +190,7 @@ export function HandoffPanel({ ws, study }: { ws: Workspace; study: Study }) {
             <textarea rows={2} value={assignment.instructions} onChange={(e) => setAssignment({ ...assignment, instructions: e.target.value })} />
           </label>
           <div className="row">
-            <button className="btn primary" type="submit" disabled={assignment.start === 'run' && !hasRuns}>Download press copy</button>
+            <button className="btn primary" type="submit" disabled={effectiveStart === 'run' && !hasRuns}>Download press copy</button>
             <button className="btn" type="button" onClick={() => setPreparing(false)}>Cancel</button>
           </div>
         </form>

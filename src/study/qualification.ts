@@ -90,8 +90,9 @@ export function qualificationFlow(study: Study): QualificationStep[] {
   const doeOn = doeEnabled(study)
   const active = study.runs.filter((r) => !r.archived)
   const doneRuns = active.filter((r) => r.status === 'done').length
+  const pendingRuns = active.filter((r) => r.status === 'pending').length
   const confirmation = confirmationStatus(study)
-  const doeStatus: QualificationStep['status'] = !doeOn || (confirmation.ok && doneRuns === active.length)
+  const doeStatus: QualificationStep['status'] = !doeOn || (confirmation.ok && doneRuns > 0 && pendingRuns === 0)
     ? 'done' : doneRuns > 0 ? 'in-progress' : 'open'
   const doeDetail = doeOn ? `${doneRuns} of ${active.length} active runs done. ${confirmation.detail}` : 'DOE stage off (not required).'
 

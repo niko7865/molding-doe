@@ -108,8 +108,10 @@ function OptimumReport({ study, confirmation }: { study: Study; confirmation: Re
               const unit = unitLabel(series.quantity, study.units)
               let verdict = recorded || !p ? 'Unavailable' : 'Not run'
               if (c?.check) {
-                verdict = c.check.inside ? 'Inside' : 'Outside'
-                if (c.check.n < (study.analysis?.confirmation?.runs ?? 0)) verdict = 'Incomplete'
+                const incomplete = c.check.n < (study.analysis?.confirmation?.runs ?? 0)
+                verdict = c.check.inside
+                  ? (incomplete ? 'Incomplete' : 'Inside')
+                  : (incomplete ? 'Outside (incomplete)' : 'Outside')
               }
               return (
                 <tr key={series.key}>

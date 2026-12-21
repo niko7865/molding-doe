@@ -43,6 +43,14 @@ describe('mold qualification', () => {
     expect(tempMap.rows).toHaveLength(6)
     expect(tempMap.flaggedCount).toBe(0)
   })
+
+  it('marks DOE & confirmation done when an active run is aborted and all others are finished and confirmed', () => {
+    const demo = demoStudy()
+    demo.runs[0].status = 'aborted'
+    demo.runs[0].abortReason = 'Flash'
+    const flow = qualificationFlow(demo)
+    expect(flow.find((s) => s.id === 'doe')?.status).toBe('done')
+  })
 })
 
 describe('water flow units', () => {

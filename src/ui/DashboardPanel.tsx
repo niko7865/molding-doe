@@ -68,7 +68,7 @@ export function DashboardPanel({ ws, study, go, openGuide, openRun, openSetup }:
         </div>
         <div className="dash-setup">
           <dl>
-            <div><dt>Mold</dt><dd>{cavities}{study.shotVolume && ` · ${formatValue(study.shotVolume, 'volume', study)} shot`}</dd></div>
+            <div><dt>Mold</dt><dd>{cavities}{study.shotVolume ? ` · ${formatValue(study.shotVolume, 'volume', study)} shot` : ''}</dd></div>
             <div><dt>Press</dt><dd>{study.machine?.name.trim() || 'Not specified'}</dd></div>
             <div><dt>Material</dt><dd>{study.material?.name.trim() || 'Not specified'}</dd></div>
             <div><dt>Cycle time</dt><dd>{study.cycleTime ? formatValue(study.cycleTime, 'time', study) : 'Not recorded'}</dd></div>

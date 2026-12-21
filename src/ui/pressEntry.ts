@@ -25,7 +25,7 @@ export function jumpToReading(section: HTMLElement) {
   const blank = fields.find((field) => field instanceof HTMLInputElement
     ? field.value === ''
     : field.getAttribute('role') === 'group' && !field.querySelector('[aria-pressed="true"]'))
-  const target = blank ?? fields[0] ?? section.querySelector<HTMLElement>('.measurements + button')
+  const target = blank ?? fields[0] ?? section.querySelector<HTMLElement>('.measurements + button, .measurements + .row button')
   if (target) focusReading(target)
 }
 
