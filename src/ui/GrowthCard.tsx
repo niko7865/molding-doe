@@ -147,7 +147,7 @@ export function GrowthCard({ study, ws }: { study: Study; ws: Workspace }) {
               className="btn primary"
               onClick={() => {
                 const next = preview.ok.study
-                ws.update(() => next)
+                ws.update(() => next, 'Before DOE expansion')
               }}
             >
               Add {preview.ok.added.length} runs

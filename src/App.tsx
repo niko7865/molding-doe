@@ -11,6 +11,7 @@ import { GuidePanel } from './ui/GuidePanel'
 import { DesignPanel } from './ui/DesignPanel'
 import { IntroPanel } from './ui/IntroPanel'
 import { QualificationPanel } from './ui/QualificationPanel'
+import { RevisionHistory } from './ui/RevisionHistory'
 import { ReportPanel } from './ui/ReportPanel'
 import { RunPanel } from './ui/RunPanel'
 import { StudyPanel } from './ui/StudyPanel'
@@ -18,6 +19,7 @@ import './ui/press.css'
 
 function App() {
   const ws = useWorkspace()
+  const [restores, setRestores] = useState(0)
   const [page, setPage] = useState<{
     active?: SectionId
     view?: AnalysisView
@@ -62,6 +64,10 @@ function App() {
               <span className={`save-status small ${currentFailed ? 'failed' : ws.saved ? 'saved' : ''}`} role="status">
                 {currentFailed ? 'Save failed' : !ws.persistent ? 'Session only' : ws.saved ? 'Saved in this browser' : 'Saving…'}
               </span>
+              {!press.active && <RevisionHistory key={ws.study.id} study={ws.study} ws={ws} onRestore={() => {
+                setRestores((n) => n + 1)
+                go('dashboard')
+              }} />}
             </>
           )}
         </header>
@@ -106,7 +112,7 @@ function App() {
             </button>
           )}
         </nav>
-        <main>
+        <main key={restores}>
           {active === 'intro' ? (
             <IntroPanel ws={ws} go={go} />
           ) : active === 'study' ? (

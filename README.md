@@ -8,6 +8,14 @@ See [docs/PLAN.md](docs/PLAN.md) for the plan.
 
 Open a study or the demo to see the mold setup, measurement progress, suggested settings and warnings. Select a setting to review its source measurements. Continue development opens the next unfinished study, DOE task or qualification step. A skipped study contributes no settings. The dashboard uses the same units and calculations as the guide, and opening it leaves the study file unchanged.
 
+## Revision history
+
+Open **Revision history** beside the save status to save a named checkpoint or review an earlier version. The review shows the changed areas and compares the study name, cavity count and completed runs. **Download version** saves a separate study file. **Restore this version** replaces the whole working copy and saves the current one as **Before restore** so you can undo it.
+
+The app captures a recovery point before the first edit after opening a study and on the next edit after five minutes since the last checkpoint. It also captures the prior version before a results merge, a changed file import with the same study ID, a restore, a cavity count change, a DOE redesign or removal of measurement rows. Autosave continues between checkpoints.
+
+Each study or press copy keeps its latest 20 checkpoints, including named ones, in this browser. Removing the study or clearing site data also removes its history. In session-only mode, history lasts until reload. Download important versions to keep them longer or move them to another device. Exported study files contain only the selected version.
+
 ## Technician handoff
 
 1. On the master dashboard, choose **Prepare press copy**. Add a shift, instructions and a starting task if needed. Download the full study and transfer the `- press.doe.json` file to the tablet.

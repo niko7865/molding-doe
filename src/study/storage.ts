@@ -1,4 +1,5 @@
 import { parseStudy, serializeStudy } from './file'
+import { HISTORY_LIMIT, snapshot, type Revision } from './history'
 import type { Study } from './schema'
 
 /** Summary shown in the "recent studies" list without loading every study. */
@@ -16,7 +17,8 @@ export interface StudySummary {
 export interface StudyStore {
   list(): Promise<StudySummary[]>
   load(id: string): Promise<Study | null>
-  save(study: Study): Promise<void>
+  save(study: Study, point?: Revision | 'import'): Promise<void>
+  history(id: string): Promise<Revision[]>
   remove(id: string): Promise<void>
 }
 
@@ -26,6 +28,18 @@ function workingName(study: Study) {
 
 const DB_NAME = 'molding-doe'
 const STORE = 'studies'
+const HISTORY = 'revisions'
+
+function importedPoint(previous: Study | null, study: Study) {
+  if (previous && serializeStudy(previous) !== serializeStudy(study)) return snapshot(previous, 'Before file import')
+}
+
+function committed(tx: IDBTransaction) {
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error ?? new Error('Storage write aborted'))
+  })
+}
 
 interface Row extends StudySummary {
   json: string
@@ -43,9 +57,24 @@ export class IndexedDbStudyStore implements StudyStore {
 
   constructor(factory: IDBFactory = indexedDB) {
     this.db = new Promise((resolve, reject) => {
-      const open = factory.open(DB_NAME, 1)
-      open.onupgradeneeded = () => open.result.createObjectStore(STORE, { keyPath: 'id' })
-      open.onsuccess = () => resolve(open.result)
+      const open = factory.open(DB_NAME, 2)
+      open.onupgradeneeded = () => {
+        const db = open.result
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' })
+        const history = db.createObjectStore(HISTORY, { autoIncrement: true })
+        history.createIndex('studyId', 'studyId')
+      }
+      let blocked = false
+      open.onblocked = () => {
+        blocked = true
+        reject(new Error('Close other tabs of this app and reload to enable revision history.'))
+      }
+      open.onsuccess = () => {
+        const db = open.result
+        db.onversionchange = () => db.close()
+        if (blocked) db.close()
+        else resolve(db)
+      }
       open.onerror = () => reject(open.error)
     })
   }
@@ -66,7 +95,13 @@ export class IndexedDbStudyStore implements StudyStore {
     return row ? parseStudy(row.json) : null
   }
 
-  async save(study: Study): Promise<void> {
+  async history(id: string): Promise<Revision[]> {
+    const store = (await this.db).transaction(HISTORY).objectStore(HISTORY)
+    const rows = await request(store.index('studyId').getAll(id) as IDBRequest<Revision[]>)
+    return rows.reverse()
+  }
+
+  async save(study: Study, point?: Revision | 'import'): Promise<void> {
     const row: Row = {
       id: study.id,
       name: workingName(study),
@@ -74,23 +109,44 @@ export class IndexedDbStudyStore implements StudyStore {
       runs: study.runs.length,
       json: serializeStudy(study),
     }
-    const store = await this.store('readwrite')
-    // A successful put can still be rolled back before the transaction commits.
-    await new Promise<void>((resolve, reject) => {
-      store.transaction.oncomplete = () => resolve()
-      store.transaction.onabort = () => reject(store.transaction.error ?? new Error('Storage write aborted'))
-      store.put(row)
-    })
+    // The replacement and its recovery point commit together or roll back together.
+    const tx = (await this.db).transaction(point ? [STORE, HISTORY] : STORE, 'readwrite')
+    const store = tx.objectStore(STORE)
+    const append = (revision: Revision) => {
+      const history = tx.objectStore(HISTORY)
+      history.add({ ...revision, studyId: study.id })
+      const keys = history.index('studyId').getAllKeys(study.id)
+      keys.onsuccess = () => {
+        for (const key of keys.result.slice(0, -HISTORY_LIMIT)) history.delete(key)
+      }
+    }
+    if (point === 'import') {
+      const old = store.get(study.id) as IDBRequest<Row | undefined>
+      old.onsuccess = () => {
+        const revision = importedPoint(old.result ? parseStudy(old.result.json) : null, study)
+        if (revision) append(revision)
+      }
+    } else if (point) append(point)
+    store.put(row)
+    await committed(tx)
   }
 
   async remove(id: string): Promise<void> {
-    await request((await this.store('readwrite')).delete(id))
+    const tx = (await this.db).transaction([STORE, HISTORY], 'readwrite')
+    tx.objectStore(STORE).delete(id)
+    const history = tx.objectStore(HISTORY)
+    const keys = history.index('studyId').getAllKeys(id)
+    keys.onsuccess = () => {
+      for (const key of keys.result) history.delete(key)
+    }
+    await committed(tx)
   }
 }
 
 /** Used when IndexedDB is unavailable (private windows in some browsers); nothing survives a reload. */
 export class MemoryStudyStore implements StudyStore {
   private rows = new Map<string, Study>()
+  private revisions = new Map<string, Revision[]>()
 
   async list(): Promise<StudySummary[]> {
     return [...this.rows.values()]
@@ -102,12 +158,22 @@ export class MemoryStudyStore implements StudyStore {
     return this.rows.get(id) ?? null
   }
 
-  async save(study: Study): Promise<void> {
-    this.rows.set(study.id, study)
+  async history(id: string): Promise<Revision[]> {
+    return structuredClone(this.revisions.get(id) ?? [])
+  }
+
+  async save(study: Study, point?: Revision | 'import'): Promise<void> {
+    const revision = point === 'import' ? importedPoint(this.rows.get(study.id) ?? null, study) : point
+    if (revision) {
+      const history = this.revisions.get(study.id) ?? []
+      this.revisions.set(study.id, [revision, ...history].slice(0, HISTORY_LIMIT))
+    }
+    this.rows.set(study.id, structuredClone(study))
   }
 
   async remove(id: string): Promise<void> {
     this.rows.delete(id)
+    this.revisions.delete(id)
   }
 }
 

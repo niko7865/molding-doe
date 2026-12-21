@@ -199,7 +199,7 @@ export function HandoffPanel({ ws, study }: { ws: Workspace; study: Study }) {
         if (sameJson(study, merged)) {
           setNotice('Review complete. You kept the master unchanged.')
         } else {
-          ws.update(() => merged)
+          ws.update(() => merged, 'Before results merge')
           setNotice(`Review complete. Merged ${review.file} into this master.`)
         }
         setReview(undefined)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadBlob } from '../export/download'
 import { demoStudy } from './demo'
 import { parseStudy, serializeStudy, studyFileName } from './file'
+import { changeReason, CHECKPOINT_INTERVAL, readRevision, snapshot, type Revision } from './history'
 import { createStudy, newId, type Study } from './schema'
 import { openStudyStore, type StudySummary } from './storage'
 
@@ -52,6 +53,9 @@ export function useWorkspace() {
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingStudy = useRef<Study | null>(null)
   const didInteract = useRef(false)
+  // Keep the exact last edit available even for multiple changes in one render.
+  const current = useRef<Study | null>(null)
+  const lastCheckpoint = useRef<number | null>(null)
 
   const refreshRecent = useCallback(() => {
     store.list().then(setRecent, () => setRecent([]))
@@ -59,34 +63,40 @@ export function useWorkspace() {
 
   useEffect(refreshRecent, [refreshRecent])
 
-  const flush = useCallback(() => {
-    if (pending.current) {
-      clearTimeout(pending.current)
-      pending.current = null
-    }
-    const s = pendingStudy.current
-    if (s) {
-      pendingStudy.current = null
-      store.save(s).then(
-        () => {
-          setSaved(s)
-          setSaveFailure((failure) => failure?.study.id === s.id ? null : failure)
-          refreshRecent()
-        },
-        (e) => setSaveFailure({ study: s, message: String(e) }),
-      )
-    }
+  const save = useCallback(async (s: Study, point?: Revision | 'import') => {
+    await store.save(s, point)
+    setSaved(s)
+    setSaveFailure((failure) => failure?.study.id === s.id ? null : failure)
+    refreshRecent()
   }, [store, refreshRecent])
+
+  const clearPending = useCallback(() => {
+    if (pending.current) clearTimeout(pending.current)
+    pending.current = null
+    pendingStudy.current = null
+  }, [])
+
+  const flush = useCallback((point?: Revision | 'import') => {
+    const s = pendingStudy.current
+    clearPending()
+    if (s) {
+      save(s, point).catch((e) => {
+        setSaveFailure({ study: s, message: String(e) })
+        if (current.current?.id === s.id) lastCheckpoint.current = null
+      })
+    }
+  }, [save, clearPending])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const onHide = () => {
       if (document.visibilityState === 'hidden') flush()
     }
-    window.addEventListener('pagehide', flush)
+    const onLeave = () => flush()
+    window.addEventListener('pagehide', onLeave)
     document.addEventListener('visibilitychange', onHide)
     return () => {
-      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('pagehide', onLeave)
       document.removeEventListener('visibilitychange', onHide)
       flush()
     }
@@ -101,12 +111,13 @@ export function useWorkspace() {
       (s) => {
         if (cancelled || didInteract.current) return
         if (s) {
+          current.current = s
           setStudy(s)
           setSaved(s)
         } else clearLastStudyId()
       },
-      () => {
-        if (!cancelled) clearLastStudyId()
+      (e) => {
+        if (!cancelled && !didInteract.current) setError(String(e))
       },
     )
     return () => {
@@ -114,35 +125,57 @@ export function useWorkspace() {
     }
   }, [store, persistent])
 
-  const persist = useCallback(
-    (s: Study) => {
-      pendingStudy.current = s
-      if (pending.current) clearTimeout(pending.current)
-      pending.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
-    },
-    [flush],
-  )
+  const persist = useCallback((s: Study, point?: Revision | 'import') => {
+    pendingStudy.current = s
+    if (pending.current) clearTimeout(pending.current)
+    if (point) flush(point)
+    else pending.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
+  }, [flush])
 
-  // Schedule only committed edits. React can replay state updaters in development.
-  useEffect(() => {
-    if (study && didInteract.current) persist(study)
-  }, [study, persist])
-
-  const open = useCallback(
-    (s: Study) => {
-      didInteract.current = true
-      flush()
-      setLastStudyId(s.id)
-      setStudy(s)
-      setError(null)
-    },
-    [flush],
-  )
-
-  const update = useCallback((change: (s: Study) => Study) => {
+  const open = useCallback((s: Study, source: 'new' | 'import' | 'recent' = 'new') => {
     didInteract.current = true
-    setStudy((prev) => prev ? { ...change(prev), updatedAt: new Date().toISOString() } : null)
-  }, [])
+    flush()
+    setLastStudyId(s.id)
+    lastCheckpoint.current = null
+    current.current = s
+    setStudy(s)
+    setError(null)
+    if (source === 'recent') setSaved(s)
+    else persist(s, source === 'import' ? 'import' : undefined)
+  }, [flush, persist])
+
+  const update = useCallback((change: (s: Study) => Study, reason?: string) => {
+    const before = current.current
+    if (!before) return
+    didInteract.current = true
+    const next = { ...change(before), updatedAt: new Date().toISOString() }
+    const last = lastCheckpoint.current
+    const label = reason ?? changeReason(before, next) ?? (last === null ? 'Before edits'
+      : Date.now() - last >= CHECKPOINT_INTERVAL ? 'Automatic checkpoint' : undefined)
+    if (label) lastCheckpoint.current = Date.now()
+    current.current = next
+    setStudy(next)
+    persist(next, label ? snapshot(before, label) : undefined)
+  }, [persist])
+
+  const history = useCallback(async (id: string) => {
+    flush()
+    return store.history(id)
+  }, [flush, store])
+
+  // The modal blocks edits while saving. Do not publish a restored version
+  // until both it and the previous working copy are safely committed.
+  const checkpoint = useCallback(async (expected: Study, label: string, restore?: Revision) => {
+    if (current.current !== expected) throw new Error('The working copy changed. Reopen revision history.')
+    const next = restore ? { ...readRevision(expected.id, restore), updatedAt: new Date().toISOString() } : expected
+    flush()
+    await save(next, snapshot(expected, restore ? 'Before restore' : label.trim() || 'Manual checkpoint', !restore))
+    lastCheckpoint.current = Date.now()
+    if (restore && current.current === expected) {
+      current.current = next
+      setStudy(next)
+    }
+  }, [flush, save])
 
   const create = useCallback((name: string) => open(createStudy(name)), [open])
   const openDemo = useCallback(() => open(demoStudy()), [open])
@@ -152,7 +185,7 @@ export function useWorkspace() {
       try {
         const s = await store.load(id)
         if (s) {
-          open(s)
+          open(s, 'recent')
           return true
         }
         setError('That study is no longer in this browser.')
@@ -170,7 +203,7 @@ export function useWorkspace() {
       try {
         const incoming = parseStudy(await file.text())
         // Reopening the issued file must not replace this browser's in-progress copy.
-        open(incoming.handoff ? { ...incoming, id: newId() } : incoming)
+        open(incoming.handoff ? { ...incoming, id: newId() } : incoming, 'import')
         return true
       } catch (e) {
         setError(`${file.name}: ${e instanceof Error ? e.message : String(e)}`)
@@ -188,22 +221,19 @@ export function useWorkspace() {
     didInteract.current = true
     flush()
     clearLastStudyId()
+    current.current = null
     setStudy(null)
     refreshRecent()
   }, [flush, refreshRecent])
 
   const removeRecent = useCallback(
     async (id: string) => {
-      if (pendingStudy.current?.id === id) {
-        if (pending.current) clearTimeout(pending.current)
-        pending.current = null
-        pendingStudy.current = null
-      }
+      if (pendingStudy.current?.id === id) clearPending()
       if (getLastStudyId() === id) clearLastStudyId()
       await store.remove(id)
       refreshRecent()
     },
-    [store, refreshRecent],
+    [store, refreshRecent, clearPending],
   )
 
   return {
@@ -223,6 +253,8 @@ export function useWorkspace() {
     openRecent,
     openFile,
     saveFile,
+    history,
+    checkpoint,
     update,
     close,
     removeRecent,

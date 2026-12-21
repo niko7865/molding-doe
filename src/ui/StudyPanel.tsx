@@ -77,7 +77,7 @@ function StartScreen({ ws, go }: { ws: Workspace; go?: (id: SectionId) => void }
                   onClick={async () => {
                     const ok = await dialog.confirm({
                       title: 'Remove study from browser',
-                      message: `Remove "${s.name}" from this browser? Saved study files are not affected.`,
+                      message: `Remove "${s.name}" and its revision history from this browser? Saved study files are not affected.`,
                       confirmLabel: 'Remove',
                       danger: true,
                     })

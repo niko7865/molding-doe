@@ -1,0 +1,35 @@
+.topbar .history-trigger {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; text-decoration: none;
+}
+.history-trigger:hover { text-decoration: underline; }
+dialog.modal.revisions {
+  max-width: min(610px, calc(100vw - 24px)); max-height: 90dvh;
+  grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere;
+}
+.revisions h2 { font-size: 1.2rem; }
+.revisions .link { font-size: 0.9rem; }
+dialog.revisions form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.revision-info { padding: 12px; background: var(--info-bg); border-radius: 6px; }
+.revision-list {
+  list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border);
+  max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain;
+}
+.revision-list button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; padding: 12px 6px; font: inherit; text-align: left; cursor: pointer;
+  border: none; border-bottom: 1px solid var(--border); background: transparent; color: var(--text);
+}
+.revision-list button:hover, .revision-list button:focus-visible { background: var(--info-bg); outline-offset: -2px; }
+.revision-list button > span:first-child { min-width: 0; display: grid; gap: 2px; }
+.revision-list button > span:last-child { flex: none; color: var(--accent); font-weight: 600; }
+.revisions table { table-layout: fixed; width: 100%; font-size: 0.9rem; }
+.revisions :is(td, th) { text-align: left; white-space: normal; padding: 8px 6px; }
+.revisions thead th:last-child { color: var(--accent); }
+.revision-actions { justify-content: flex-end; }
+@media (max-width: 560px) {
+  dialog.modal.revisions { padding: 12px; }
+  .revisions .btn { flex: auto; }
+  .revisions .btn.primary { width: 100%; }
+  .revisions .row.spread { gap: 0; }
+  .revisions h2 { font-size: 1.05rem; }
+}

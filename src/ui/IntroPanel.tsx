@@ -93,6 +93,7 @@ export function IntroPanel({ ws, go }: { ws: Workspace; go: (id: SectionId) => v
         <ul className="intro-list">
           <li>Everything stays in this browser. Nothing is sent to a server, and the site works offline once it has loaded.</li>
           <li>Check the save status in the header as you work. To share it or keep it safe, use Save study file and open it again on any computer.</li>
+          <li>Use Revision history beside the save status to save a checkpoint, review earlier versions or undo a merge.</li>
           <li>Prepare a press copy on the dashboard. Technicians can open it here, record measurements and download results for the engineer to review.</li>
           <li>Pressures show in psi, clamp force in US tons and temperatures in °F, as on the presses. The metric/imperial switch changes part measurements, speeds and volumes.</li>
         </ul>
